@@ -884,6 +884,53 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
     }
     return Math.max(0, Date.now() - kcTurnClock.start);
   }
+  // ポーンの昇格：最後の段に着いたら、クイーン・ルーク・ビショップ・ナイトから選ぶ
+  // 昇格でない手は、すぐ 'q' を返す（chess.js では使われない）。キャンセルしたら null
+  function kcAskPromotion(chessObj, from, to) {
+    let isPromo = false, color = 'w';
+    try {
+      const p = chessObj.get(from);
+      if (p) color = p.color;
+      isPromo = chessObj.moves({ square: from, verbose: true }).some(mv => mv.to === to && mv.promotion);
+    } catch (e) {}
+    if (!isPromo) return Promise.resolve('q');
+    return new Promise((resolve) => {
+      const ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;';
+      const box = document.createElement('div');
+      box.style.cssText = 'background:#fdf7ef;border-radius:16px;padding:16px 14px;box-shadow:0 6px 24px rgba(0,0,0,0.3);text-align:center;max-width:92vw;';
+      const t = document.createElement('div');
+      t.textContent = LANG === 'ja' ? 'どの駒に昇格しますか？' : 'Promote to:';
+      t.style.cssText = 'font-weight:700;margin-bottom:10px;color:#3b2a1e;';
+      box.appendChild(t);
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;justify-content:center;';
+      const done = (v) => { ov.remove(); resolve(v); };
+      [['q','Queen','クイーン'],['r','Rook','ルーク'],['b','Bishop','ビショップ'],['n','Knight','ナイト']].forEach(([k,en,ja]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.style.cssText = 'width:68px;padding:6px 2px;border:2px solid #e6d5bd;border-radius:12px;background:#fff;cursor:pointer;font-family:inherit;font-size:0.75rem;color:#3b2a1e;';
+        const img = document.createElement('img');
+        img.src = PIECE_IMG[color + k.toUpperCase()];
+        img.alt = LANG === 'ja' ? ja : en;
+        img.style.cssText = 'width:52px;height:52px;display:block;margin:0 auto;';
+        b.appendChild(img);
+        b.appendChild(document.createTextNode(LANG === 'ja' ? ja : en));
+        b.onclick = () => done(k);
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.textContent = LANG === 'ja' ? 'やめる' : 'Cancel';
+      c.style.cssText = 'margin-top:12px;border:none;background:none;color:#7a6656;text-decoration:underline;cursor:pointer;font-family:inherit;';
+      c.onclick = () => done(null);
+      box.appendChild(c);
+      ov.appendChild(box);
+      ov.onclick = (e) => { if (e.target === ov) done(null); };
+      document.body.appendChild(ov);
+    });
+  }
   const storage = getStorage(app);
 
   // ===== プッシュ通知(FCM)設定 =====
@@ -2435,7 +2482,7 @@ applyBoardTheme();
     setTimeout(() => { clone.remove(); callback(); }, 340);
   }
 
-  function onAiSquareClick(sq) {
+  async function onAiSquareClick(sq) {
     if (aiBoardPly !== null) return;
     if (!aiChess || aiKothWinner || aiChess.game_over() || aiChess.turn() !== 'w') return;
     if (!aiSelectedSquare) {
@@ -2443,7 +2490,9 @@ applyBoardTheme();
       if (piece && piece.color === 'w') aiSelectedSquare = sq;
       renderAiBoard();
     } else {
-      const move = aiChess.move({ from: aiSelectedSquare, to: sq, promotion: 'q' });
+      const promo = await kcAskPromotion(aiChess, aiSelectedSquare, sq);
+      if (!promo) { aiSelectedSquare = null; renderAiBoard(); return; }
+      const move = aiChess.move({ from: aiSelectedSquare, to: sq, promotion: promo });
       aiSelectedSquare = null;
       if (move) {
         aiLastMove = { from: move.from, to: move.to };
@@ -5203,14 +5252,16 @@ const PIECE_IMG = {
     });
   }
 
-  function onAnalysisSquareClick(sq) {
+  async function onAnalysisSquareClick(sq) {
     if (!analysisChess) return;
     if (!analysisSelectedSquare) {
       const piece = analysisChess.get(sq);
       if (piece) analysisSelectedSquare = sq;
       renderAnalysisBoard();
     } else {
-      const move = analysisChess.move({ from: analysisSelectedSquare, to: sq, promotion: 'q' });
+      const promo = await kcAskPromotion(analysisChess, analysisSelectedSquare, sq);
+      if (!promo) { analysisSelectedSquare = null; renderAnalysisBoard(); return; }
+      const move = analysisChess.move({ from: analysisSelectedSquare, to: sq, promotion: promo });
       analysisSelectedSquare = null;
       if (move) {
         // 新しく指したら、「進める」用に取っておいた手は使えなくなる（指した手で上書き）
@@ -7996,7 +8047,7 @@ const PIECE_IMG = {
     if (confirmBar) confirmBar.style.display = (kcPendingMove && !viewingHistory) ? 'flex' : 'none';
     if (kcPendingMove && !viewingHistory) {
       const preview = new Chess(gameChess.fen());
-      const pmv = preview.move({ from: kcPendingMove.from, to: kcPendingMove.to, promotion: 'q' });
+      const pmv = preview.move({ from: kcPendingMove.from, to: kcPendingMove.to, promotion: kcPendingMove.promo || 'q' });
       if (pmv) { displayChess = preview; displayLastMove = null; } else { kcPendingMove = null; if (confirmBar) confirmBar.style.display = 'none'; }
     }
     if (viewingHistory) {
@@ -8322,28 +8373,30 @@ const PIECE_IMG = {
         renderMiniBoard(m, user, matchId);
         return;
       }
+      const fromSq0 = selectedSquare;
+      const promo = await kcAskPromotion(gameChess, fromSq0, sq);
+      if (!promo) { selectedSquare = null; renderMiniBoard(m, user, matchId); return; }
       if (kcConfirmMoves) {
         // ✔ 決定 / ✖ 取り消し で一呼吸おく
         const test = new Chess(gameChess.fen());
-        const tmv = test.move({ from: selectedSquare, to: sq, promotion: 'q' });
-        const fromSq = selectedSquare;
+        const tmv = test.move({ from: fromSq0, to: sq, promotion: promo });
         selectedSquare = null;
-        if (tmv) kcPendingMove = { from: fromSq, to: sq, matchId };
+        if (tmv) kcPendingMove = { from: fromSq0, to: sq, matchId, promo };
         renderMiniBoard(m, user, matchId);
         return;
       }
-      await kcCommitMove(user, selectedSquare, sq);
+      await kcCommitMove(user, fromSq0, sq, promo);
     }
   }
 
   // 実際に手を指してデータベースに保存する
   let kcPendingMove = null;
-  async function kcCommitMove(user, fromSq, toSq) {
+  async function kcCommitMove(user, fromSq, toSq, promo) {
     const matchId = myMatchId;
     const m = latestMatchData;
     if (!gameChess || !m || m.status !== 'active' || m.turn !== myColor) return;
     {
-      const move = gameChess.move({ from: fromSq, to: toSq, promotion: 'q' });
+      const move = gameChess.move({ from: fromSq, to: toSq, promotion: promo || 'q' });
       selectedSquare = null;
       if (move) {
         const elapsed = kcTurnElapsed(m, matchId);
@@ -8393,7 +8446,7 @@ const PIECE_IMG = {
     kcPendingMove = null;
     document.getElementById('moveConfirmBar').style.display = 'none';
     if (!pm || pm.matchId !== myMatchId || !auth.currentUser) return;
-    await kcCommitMove(auth.currentUser, pm.from, pm.to);
+    await kcCommitMove(auth.currentUser, pm.from, pm.to, pm.promo);
   });
   document.getElementById('moveConfirmCancel').addEventListener('click', () => {
     kcPendingMove = null;
