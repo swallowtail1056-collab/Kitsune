@@ -870,6 +870,20 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
   let kcTimeOffset = 0;
   try { onValue(ref(db, '.info/serverTimeOffset'), (s) => { kcTimeOffset = Number(s.val()) || 0; }); } catch (e) {}
   function kcNow() { return Date.now() + kcTimeOffset; }
+  // 対局の時計：今の手番が始まってから何ミリ秒たったか。
+  // 手番が変わるのをこの端末で見たときは、この端末の時計の「差」だけで数える（相手の端末の時計がずれていても、持ち時間が増えたり減ったりしない）。
+  // 対局を開いたときだけは、サーバーの時刻から見積もる。
+  let kcTurnClock = { matchId: null, key: null, start: 0 };
+  function kcTurnElapsed(m, matchId) {
+    if (!m || !m.turnStartedAt) return 0;
+    const key = (m.moves || []).length + ':' + m.turn + ':' + m.turnStartedAt + ':' + (m.status || '');
+    if (kcTurnClock.matchId !== matchId) {
+      kcTurnClock = { matchId, key, start: Date.now() - Math.max(0, kcNow() - m.turnStartedAt) };
+    } else if (kcTurnClock.key !== key) {
+      kcTurnClock = { matchId, key, start: Date.now() };
+    }
+    return Math.max(0, Date.now() - kcTurnClock.start);
+  }
   const storage = getStorage(app);
 
   // ===== プッシュ通知(FCM)設定 =====
@@ -7935,7 +7949,7 @@ const PIECE_IMG = {
     }
 
     if (clockEl) {
-      const elapsed = (m.status === 'active') ? (kcNow() - (m.turnStartedAt || kcNow())) : 0;
+      const elapsed = (m.status === 'active') ? kcTurnElapsed(m, myMatchId) : 0;
       const wTime = m.whiteTime - (m.turn === 'w' && m.status === 'active' ? elapsed : 0);
       const bTime = m.blackTime - (m.turn === 'b' && m.status === 'active' ? elapsed : 0);
       const myTime = myColor === 'w' ? wTime : bTime;
@@ -8332,7 +8346,7 @@ const PIECE_IMG = {
       const move = gameChess.move({ from: fromSq, to: toSq, promotion: 'q' });
       selectedSquare = null;
       if (move) {
-        const elapsed = kcNow() - (m.turnStartedAt || kcNow());
+        const elapsed = kcTurnElapsed(m, matchId);
         const myTimeKey = myColor === 'w' ? 'whiteTime' : 'blackTime';
         const remainingAfterMove = (m[myTimeKey] || 0) - elapsed;
         if (remainingAfterMove <= 0) {
@@ -8404,7 +8418,7 @@ const PIECE_IMG = {
   const clockEl = document.getElementById('gameClock');
   if (!clockEl || !m) return;
   const running = m.status === 'active' && !kcMatchBoardOver(m);   // 終局したら時計を止める
-  const elapsed = running ? (kcNow() - (m.turnStartedAt || kcNow())) : 0;
+  const elapsed = running ? kcTurnElapsed(m, myMatchId) : 0;
   const wTime = m.whiteTime - (m.turn === 'w' && running ? elapsed : 0);
   const bTime = m.blackTime - (m.turn === 'b' && running ? elapsed : 0);
   const myTime = myColor === 'w' ? wTime : bTime;
@@ -8469,7 +8483,7 @@ function startClockTicker(user) {
     if (kcMatchBoardOver(m)) { updateClockDisplay(m); return; }
     const turnColor = m.turn;
     const timeKey = turnColor === 'w' ? 'whiteTime' : 'blackTime';
-    const elapsed = kcNow() - (m.turnStartedAt || kcNow());
+    const elapsed = kcTurnElapsed(m, matchId);
     const remaining = (m[timeKey] || 0) - elapsed;
     // 最初の1手(白・黒それぞれ)が制限時間内に指されなければ、対局を中止する(勝ち負け・レーティングなし)
     if (m.timeControl !== 'correspondence' && (m.moves || []).length < 2 && m.turnStartedAt && elapsed > FIRST_MOVE_LIMIT_MS) {
@@ -8507,7 +8521,8 @@ function startClockTicker(user) {
     } else if (discEl) {
       discEl.style.display = 'none';
     }
-    if (remaining <= 0) {
+    // 相手の手番の時間切れは、通信の遅れの分（1.5秒）だけ待ってから決める
+    if (remaining <= (turnColor === myColor ? 0 : -1500)) {
       await set(ref(db, 'matches/' + matchId), {
         ...m, [timeKey]: 0, status: 'timeout', winner: turnColor === 'w' ? 'b' : 'w'
       });
