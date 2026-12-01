@@ -7441,13 +7441,35 @@ const PIECE_IMG = {
 
   // ===== 📥 よその棋譜（PGN）を貼って振り返る =====
   // ほかのサイトの棋譜を読み取る。コメント・変化手順・記号は取り除く
+  // 途中の局面（FEN）から始まる棋譜（Chess.com のテーマ大会など）：よく知られたオープニングの手順でその局面になるなら、その手順を前につける
+  function kcFindOpeningPrefix(fen) {
+    const key = (f) => String(f || '').trim().split(/\s+/).slice(0, 3).join(' ');
+    const want = key(fen);
+    if (!want) return null;
+    if (key(new Chess().fen()) === want) return [];
+    const lists = [];
+    try { OPENING_TABLE.forEach(e => lists.push(e.san)); } catch (e) {}
+    try { BEGINNER_OPENINGS.forEach(e => lists.push(e.moves)); } catch (e) {}
+    for (const list of lists) {
+      const c = new Chess();
+      for (let i = 0; i < list.length; i++) {
+        if (!c.move(list[i])) break;
+        if (key(c.fen()) === want) return list.slice(0, i + 1);
+      }
+    }
+    return null;
+  }
   function kcParsePgn(text) {
     const tags = {};
     // 「" 」のほか、スマホで変わりやすい “ ” ＂ も引用符として読む。名前の大文字・小文字も気にしない
     String(text || '').replace(/[\[［]\s*(\w+)\s+["“”＂]([^"“”＂]*)["“”＂]\s*[\]］]/g, (all, k, v) => { tags[k.charAt(0).toUpperCase() + k.slice(1).toLowerCase()] = v.trim(); return ''; });
     const clean = (v) => (v && v !== '?' && !/^\?+$/.test(v)) ? v : '';
     tags.White = clean(tags.White); tags.Black = clean(tags.Black);
-    if (tags.Fen || tags.Setup === '1') return { error: 'fen' };
+    let prefix = null;
+    if (tags.Fen || tags.Setup === '1') {
+      prefix = tags.Fen ? kcFindOpeningPrefix(tags.Fen) : null;
+      if (!prefix) return { error: 'fen' };
+    }
     let body = String(text || '').replace(/[\[［][^\]］]*[\]］]/g, ' ');
     body = body.replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
     let prev;
@@ -7457,6 +7479,7 @@ const PIECE_IMG = {
     const tokens = body.split(/\s+/).map(s => s.replace(/[!?]+$/, '').replace(/^\.+/, '')).filter(Boolean);
     const c = new Chess();
     const moves = [];
+    for (const p0 of (prefix || [])) { const mv0 = c.move(p0); moves.push({ san: mv0.san, color: mv0.color }); }
     for (let i = 0; i < tokens.length; i++) {
       let mv = null;
       try { mv = c.move(tokens[i], { sloppy: true }); } catch (e) { mv = null; }
