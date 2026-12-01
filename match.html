@@ -8046,10 +8046,12 @@ const PIECE_IMG = {
     if (kcPendingMove && (kcPendingMove.matchId !== matchId || m.status !== 'active' || m.turn !== myColor)) kcPendingMove = null;
     const confirmBar = document.getElementById('moveConfirmBar');
     if (confirmBar) confirmBar.style.display = (kcPendingMove && !viewingHistory) ? 'flex' : 'none';
+    // 確認待ちの手を仮に盤に置いているあいだは、チェックメイト・ステイルメイト・ドローの表示を出さない（指す前に結果がわかってしまうため）
+    let kcIsPreview = false;
     if (kcPendingMove && !viewingHistory) {
       const preview = new Chess(gameChess.fen());
       const pmv = preview.move({ from: kcPendingMove.from, to: kcPendingMove.to, promotion: kcPendingMove.promo || 'q' });
-      if (pmv) { displayChess = preview; displayLastMove = null; } else { kcPendingMove = null; if (confirmBar) confirmBar.style.display = 'none'; }
+      if (pmv) { displayChess = preview; displayLastMove = null; kcIsPreview = true; } else { kcPendingMove = null; if (confirmBar) confirmBar.style.display = 'none'; }
     }
     if (viewingHistory) {
       displayChess = new Chess();
@@ -8083,14 +8085,14 @@ const PIECE_IMG = {
       const moves = gameChess.moves({ square: selectedSquare, verbose: true });
       legalTargets = new Set(moves.map(mv => mv.to));
     }
-    const checkmateKingSq = displayChess.in_checkmate()
+    const checkmateKingSq = (!kcIsPreview && displayChess.in_checkmate())
       ? findKingSquare(boardArray, displayChess.turn())
       : null;
 
     // 対局が終わったら、キングの横に結果のバッジを出す(🏅 勝者 / チェックメイト / 🤝 ドロー など)
     const endBadges = {};
     const atFinalPosition = !viewingHistory || boardPly === totalPlies;
-    if (atFinalPosition) {
+    if (atFinalPosition && !kcIsPreview) {
       const ja = LANG === 'ja';
       const wK = findKingSquare(boardArray, 'w');
       const bK = findKingSquare(boardArray, 'b');
