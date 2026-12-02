@@ -4148,7 +4148,10 @@ await set(ref(db, 'matches/' + matchId), {
 
   function renderThumbBoard(container, fen, flip) {
     container.innerHTML = '';
-    const boardArray = new Chess(fen).board();
+    // 局面の情報がこわれていても、一覧が全部消えないように最初の局面で表示する
+    let thumbChess;
+    try { thumbChess = new Chess(typeof fen === 'string' && fen ? fen : undefined); } catch (e) { thumbChess = new Chess(); }
+    const boardArray = thumbChess.board();
     const files = ['a','b','c','d','e','f','g','h'];
     const order = [...Array(8).keys()];
     const rowOrder = flip ? [...order].reverse() : order;
@@ -4218,7 +4221,7 @@ await set(ref(db, 'matches/' + matchId), {
       }
       const boardEl = document.createElement('div');
       boardEl.className = 'thumb-board';
-      renderThumbBoard(boardEl, s.fen, s.myColor === 'b');
+      try { renderThumbBoard(boardEl, s.fen, s.myColor === 'b'); } catch (e) { console.warn('thumb', matchId, e); }
       const namesEl = document.createElement('div');
       namesEl.className = 'thumb-names';
       const myNameEl = document.createElement('div');
@@ -4397,7 +4400,11 @@ await set(ref(db, 'matches/' + matchId), {
       const m = matchSnap.val();
       if (!m) return;
       myColor = (m.white === user.uid) ? 'w' : 'b';
-      gameChess = new Chess(m.fen);
+      try { gameChess = new Chess(m.fen); } catch (e) {
+        // 局面の情報がこわれていたら、指した手から作り直す
+        gameChess = new Chess();
+        for (const mv of (m.moves || [])) { try { gameChess.move(mv.san); } catch (e2) {} }
+      }
       kcMarkMatchDevice(matchId, m, myColor);
 
       if (!oppPresenceAttached) {
