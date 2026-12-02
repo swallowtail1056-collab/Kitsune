@@ -1417,7 +1417,7 @@ applyBoardTheme();
     if (pb) pb.addEventListener('click', () => {
       kcPremoveOn = !kcPremoveOn;
       try { localStorage.setItem('kcPremove', kcPremoveOn ? 'on' : 'off'); } catch (e) {}
-      if (!kcPremoveOn) kcPremove = null;
+      if (!kcPremoveOn) kcPremoves = [];
       kcApplyPremoveBtn();
     });
     try { kcApplyPremoveBtn(); } catch (e) {}
@@ -4391,7 +4391,7 @@ await set(ref(db, 'matches/' + matchId), {
   let oppPresenceUnsub = null;
 
   function closeOpenedMatch() {
-    kcPremove = null;
+    kcPremoves = [];
     if (openedMatchUnsub) { openedMatchUnsub(); openedMatchUnsub = null; }
     if (oppPresenceUnsub) { oppPresenceUnsub(); oppPresenceUnsub = null; }
     kcOppOfflineSince = null;
@@ -4496,16 +4496,17 @@ await set(ref(db, 'matches/' + matchId), {
       renderMiniBoard(m, user, matchId);
 
       // プレムーブ：自分の番になったら、予約した手をすぐ指す（指せない手になっていたら取り消す）
-      if (kcPremove && kcPremove.matchId === matchId) {
-        if (m.status !== 'active') { kcPremove = null; }
+      // 予約が何手かあるときは、1手ずつ順番に指す。指せない手になったら、残りの予約は全部取り消す
+      if (kcPremoves.length && kcPremoves[0].matchId === matchId) {
+        if (m.status !== 'active') { kcPremoves = []; }
         else if (m.turn === myColor) {
-          const pm = kcPremove; kcPremove = null;
+          const pm = kcPremoves.shift();
           let ok = false;
           try { ok = gameChess.moves({ square: pm.from, verbose: true }).some(mv => mv.to === pm.to); } catch (e) {}
           if (ok) { kcPendingMove = null; await kcCommitMove(user, pm.from, pm.to, pm.promo); }
-          else renderMiniBoard(m, user, matchId);
+          else { kcPremoves = []; renderMiniBoard(m, user, matchId); }
         }
-      }
+      } else if (kcPremoves.length) { kcPremoves = []; }
     });
   }
 
@@ -8145,7 +8146,14 @@ const PIECE_IMG = {
       navLiveBtn.style.display = viewingHistory ? 'inline-block' : 'none';
     }
 
-    const boardArray = displayChess.board();
+    let boardArray = displayChess.board();
+    // プレムーブの予約があるときは、予約した手を指したあとの形で駒を見せる
+    const kcShowPremoves = kcPremoves.length && kcPremoves[0].matchId === matchId && !viewingHistory && !kcIsPreview;
+    if (kcShowPremoves) {
+      const vb = kcPremoveBoard();
+      boardArray = [];
+      for (let r = 0; r < 8; r++) { const row = []; for (let c = 0; c < 8; c++) row.push(vb['abcdefgh'[c] + (8 - r)] || null); boardArray.push(row); }
+    }
     const files = ['a','b','c','d','e','f','g','h'];
     const order = [...Array(8).keys()];
     const rowOrder = myColor === 'b' ? [...order].reverse() : order;
@@ -8153,17 +8161,13 @@ const PIECE_IMG = {
 
     let legalTargets = new Set();
     if (selectedSquare && !viewingHistory) {
-      let hintSrc = gameChess;
       if (myColor && gameChess.turn() !== myColor) {
-        // プレムーブを選んでいるとき：自分の番だとしたら動けるマスを出す（目安）
-        try {
-          const f = gameChess.fen().split(' '); f[1] = myColor; f[3] = '-';
-          const t = new Chess(f.join(' '));
-          if (t.fen().split(' ')[0] === f[0]) hintSrc = t;
-        } catch (e) {}
+        // プレムーブを選んでいるとき：その駒が届くマスを出す（ほかの駒は気にしない）
+        legalTargets = kcPremoveReach(kcPremoveBoard(), selectedSquare);
+      } else {
+        const moves = gameChess.moves({ square: selectedSquare, verbose: true });
+        legalTargets = new Set(moves.map(mv => mv.to));
       }
-      const moves = hintSrc.moves({ square: selectedSquare, verbose: true });
-      legalTargets = new Set(moves.map(mv => mv.to));
     }
     const checkmateKingSq = (!kcIsPreview && displayChess.in_checkmate())
       ? findKingSquare(boardArray, displayChess.turn())
@@ -8212,7 +8216,7 @@ const PIECE_IMG = {
         if (legalTargets.has(sq)) cell.classList.add(piece ? 'hint-capture' : 'hint-move');
         if (displayLastMove && (displayLastMove.from === sq || displayLastMove.to === sq)) cell.classList.add('last-move');
         if (kcPendingMove && !viewingHistory && (kcPendingMove.from === sq || kcPendingMove.to === sq)) cell.classList.add('pending-move');
-        if (kcPremove && kcPremove.matchId === matchId && !viewingHistory && (kcPremove.from === sq || kcPremove.to === sq)) cell.classList.add('premove');
+        if (kcShowPremoves && kcPremoves.some(p => p.from === sq || p.to === sq)) cell.classList.add('premove');
         if (checkmateKingSq === sq) cell.classList.add('checkmate-king');
         if (m.variant === 'koth' && KC_KOTH_SQ.indexOf(sq) !== -1) cell.style.boxShadow = 'inset 0 0 0 3px rgba(212,160,23,0.9)';
         if (colOrder.indexOf(c) === 0) {
@@ -8436,24 +8440,24 @@ const PIECE_IMG = {
     if (m.turn !== myColor) {
       // 相手の番：プレムーブ（次の手の予約）
       if (!kcPremoveOn || m.timeControl === 'correspondence' || !myColor) return;
-      const tapped = gameChess.get(sq);
-      if (kcPremove) {
-        // 予約があるときに盤をタップしたら、予約を取り消す（自分の駒なら選び直し）
-        kcPremove = null;
-        selectedSquare = (tapped && tapped.color === myColor) ? sq : null;
-        renderMiniBoard(m, user, matchId);
-        return;
-      }
-      if (!selectedSquare || (tapped && tapped.color === myColor && sq !== selectedSquare)) {
-        selectedSquare = (tapped && tapped.color === myColor) ? sq : null;
+      const vb = kcPremoveBoard();
+      const tapped = vb[sq];
+      const mine = !!(tapped && tapped.color === myColor);
+      if (!selectedSquare) {
+        if (mine) selectedSquare = sq;
+        else if (kcPremoves.length) kcPremoves = []; // 自分の駒以外をタップしたら、予約を全部取り消す
         renderMiniBoard(m, user, matchId);
         return;
       }
       if (sq === selectedSquare) { selectedSquare = null; renderMiniBoard(m, user, matchId); return; }
-      const pFrom = selectedSquare;
-      const pPiece = gameChess.get(pFrom);
-      selectedSquare = null;
-      kcPremove = { matchId, from: pFrom, to: sq, promo: (pPiece && pPiece.type === 'p' && (sq[1] === '8' || sq[1] === '1')) ? 'q' : undefined };
+      // 届くマスなら予約する（自分の駒がいるマスでも、取り返しの予約としてOK）
+      if (kcPremoveReach(vb, selectedSquare).has(sq) && kcPremoves.length < 10) {
+        const pPiece = vb[selectedSquare];
+        kcPremoves.push({ matchId, from: selectedSquare, to: sq, promo: (pPiece && pPiece.type === 'p' && (sq[1] === '8' || sq[1] === '1')) ? 'q' : undefined });
+        selectedSquare = null;
+      } else {
+        selectedSquare = mine ? sq : null;
+      }
       renderMiniBoard(m, user, matchId);
       return;
     }
@@ -8498,7 +8502,51 @@ const PIECE_IMG = {
 
   // 実際に手を指してデータベースに保存する
   let kcPendingMove = null;
-  let kcPremove = null; // { matchId, from, to, promo }
+  let kcPremoves = []; // [{ matchId, from, to, promo }]  順番に指す予約（プレムーブ）
+  // 予約した手を、ルールを気にせず今の盤に順番に当てはめた形（{ 'e4': {type,color} }）
+  function kcPremoveBoard() {
+    const vb = {};
+    if (!gameChess) return vb;
+    const arr = gameChess.board();
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (arr[r][c]) vb['abcdefgh'[c] + (8 - r)] = { type: arr[r][c].type, color: arr[r][c].color };
+    for (const p of kcPremoves) {
+      const pc = vb[p.from];
+      if (!pc) continue;
+      delete vb[p.from];
+      // キャスリングの予約は、ルークも動かす
+      if (pc.type === 'k' && Math.abs(p.from.charCodeAt(0) - p.to.charCodeAt(0)) === 2) {
+        const rank = p.from[1], kingSide = p.to[0] === 'g';
+        const rf = (kingSide ? 'h' : 'a') + rank, rt = (kingSide ? 'f' : 'd') + rank;
+        if (vb[rf]) { vb[rt] = vb[rf]; delete vb[rf]; }
+      }
+      vb[p.to] = p.promo ? { type: p.promo, color: pc.color } : pc;
+    }
+    return vb;
+  }
+  // その駒が（ほかの駒を気にせず）届くマス
+  function kcPremoveReach(vb, from) {
+    const out = new Set();
+    const pc = vb[from];
+    if (!pc) return out;
+    const f = from.charCodeAt(0) - 97, r = +from[1] - 1;
+    const add = (ff, rr) => { if (ff >= 0 && ff < 8 && rr >= 0 && rr < 8) out.add(String.fromCharCode(97 + ff) + (rr + 1)); };
+    const rays = (dirs) => dirs.forEach(([df, dr]) => { for (let i = 1; i < 8; i++) add(f + df * i, r + dr * i); });
+    if (pc.type === 'n') [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]].forEach(([a, b]) => add(f + a, r + b));
+    else if (pc.type === 'b') rays([[1,1],[1,-1],[-1,1],[-1,-1]]);
+    else if (pc.type === 'r') rays([[1,0],[-1,0],[0,1],[0,-1]]);
+    else if (pc.type === 'q') rays([[1,1],[1,-1],[-1,1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]]);
+    else if (pc.type === 'k') {
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) add(f + a, r + b);
+      const home = pc.color === 'w' ? 0 : 7;
+      if (r === home && f === 4) { add(6, home); add(2, home); }
+    } else if (pc.type === 'p') {
+      const dir = pc.color === 'w' ? 1 : -1, start = pc.color === 'w' ? 1 : 6;
+      add(f, r + dir); if (r === start) add(f, r + 2 * dir);
+      add(f - 1, r + dir); add(f + 1, r + dir);
+    }
+    out.delete(from);
+    return out;
+  }
   async function kcCommitMove(user, fromSq, toSq, promo) {
     const matchId = myMatchId;
     const m = latestMatchData;
