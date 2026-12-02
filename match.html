@@ -9,7 +9,9 @@
 <meta name="theme-color" content="#7c4a1e">
 <link rel="icon" type="image/png" href="/match_icon_192.png">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<!-- 駒の動きの部品(chess.js)。外のサーバーが遅い・つながらないときに盤が空になるので、自分のサイトのものを先に使う -->
+<script src="/vendor/chess-0.10.3.js"></script>
+<script>if (typeof Chess === 'undefined') document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"><\/script>');</script>
 <script>
 // アプリ（ホーム画面・Google Play のアプリ）として開いたかを覚えておく（Android アプリの案内を出さないためなどに使う）
 // ※ AdSense の広告コードは 2026/11/23 に外した（また申請するときは、ここで読み込む）
@@ -4209,6 +4211,8 @@ await set(ref(db, 'matches/' + matchId), {
   }
 
   function renderActiveMatchesList() {
+    // 駒の動きの部品(chess.js)がまだ読めていなければ、少し待ってからかき直す（盤が空になるのを防ぐ）
+    if (typeof Chess === 'undefined') { setTimeout(renderActiveMatchesList, 800); return; }
     const box = document.getElementById('activeMatchesBox');
     const list = document.getElementById('activeMatchesList');
     const entries = Object.entries(activeMatchSummaries);
