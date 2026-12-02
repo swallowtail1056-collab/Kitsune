@@ -181,6 +181,7 @@ input, textarea, select, [contenteditable="true"], [contenteditable=""], .kc-sel
 }
 .sq.recommend-move { outline:3px solid #2d8a3e; outline-offset:-3px; }
 .sq.pending-move { box-shadow: inset 0 0 0 4px #2f80ed; }
+.sq.premove { box-shadow: inset 0 0 0 4px #d9534f; background-color: rgba(217,83,79,0.35) !important; }
 body.kc-no-hints .sq.hint-move::after, body.kc-no-hints .sq.hint-capture::after { display:none; }
 .sq.hint-move::after { content:''; position:absolute; width:28%; height:28%; border-radius:50%; background:rgba(80,40,0,0.35); pointer-events:none; }
 .sq.beginner-dot::after { content:''; position:absolute; width:26%; height:26%; border-radius:50%; background:rgba(180,120,20,0.75); pointer-events:none; z-index:3; }
@@ -240,6 +241,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
     <span data-ja="指す前に確認" data-en="Confirm moves" style="font-size:0.85rem;color:var(--text);">指す前に確認</span>
     <button id="confirmMovesBtn" type="button">✔</button>
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+    <span data-ja="プレムーブ（相手の番に次の手を予約）" data-en="Premoves" style="font-size:0.85rem;color:var(--text);">プレムーブ（相手の番に次の手を予約）</span>
+    <button id="premoveBtn" type="button">✔</button>
   </div>
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
     <span data-ja="ナイトモード" data-en="Night Mode" style="font-size:0.85rem;color:var(--text);">ナイトモード</span>
@@ -1158,6 +1163,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
     try { kcUpdateSoundBtns(); } catch (e) {}
     try { kcApplyHints(); } catch (e) {}
     try { kcApplyConfirmBtn(); } catch (e) {}
+    try { kcApplyPremoveBtn(); } catch (e) {}
   }
   // メニューの外の「🌐」ボタンは、設定の言語ボタンと同じ動きをする
   try { document.getElementById('kcLangQuick').onclick = () => document.getElementById('langBtn').click(); } catch (e) {}
@@ -1395,6 +1401,24 @@ applyBoardTheme();
       kcApplyConfirmBtn();
     });
     try { kcApplyConfirmBtn(); } catch (e) {}
+  }
+  // プレムーブ：相手の番のあいだに次の手を予約しておき、相手が指したらすぐ指す（通信対局では使わない）
+  let kcPremoveOn = true;
+  try { kcPremoveOn = localStorage.getItem('kcPremove') !== 'off'; } catch (e) {}
+  function kcApplyPremoveBtn() {
+    const b = document.getElementById('premoveBtn');
+    if (!b) return;
+    let ja = false; try { ja = localStorage.getItem('selectedLang') === 'ja'; } catch (e) {}
+    b.textContent = kcPremoveOn ? (ja ? '✔ 使う' : '✔ On') : (ja ? '使わない' : 'Off');
+  }
+  { const pb = document.getElementById('premoveBtn');
+    if (pb) pb.addEventListener('click', () => {
+      kcPremoveOn = !kcPremoveOn;
+      try { localStorage.setItem('kcPremove', kcPremoveOn ? 'on' : 'off'); } catch (e) {}
+      if (!kcPremoveOn) kcPremove = null;
+      kcApplyPremoveBtn();
+    });
+    try { kcApplyPremoveBtn(); } catch (e) {}
   }
   function getAudioCtx() {
     if (!kcSoundOn) throw new Error('sound off'); // 音がオフのときは鳴らさない(呼び出し側はすべてtry/catchで囲んである)
@@ -4363,6 +4387,7 @@ await set(ref(db, 'matches/' + matchId), {
   let oppPresenceUnsub = null;
 
   function closeOpenedMatch() {
+    kcPremove = null;
     if (openedMatchUnsub) { openedMatchUnsub(); openedMatchUnsub = null; }
     if (oppPresenceUnsub) { oppPresenceUnsub(); oppPresenceUnsub = null; }
     kcOppOfflineSince = null;
@@ -4465,6 +4490,18 @@ await set(ref(db, 'matches/' + matchId), {
       }
 
       renderMiniBoard(m, user, matchId);
+
+      // プレムーブ：自分の番になったら、予約した手をすぐ指す（指せない手になっていたら取り消す）
+      if (kcPremove && kcPremove.matchId === matchId) {
+        if (m.status !== 'active') { kcPremove = null; }
+        else if (m.turn === myColor) {
+          const pm = kcPremove; kcPremove = null;
+          let ok = false;
+          try { ok = gameChess.moves({ square: pm.from, verbose: true }).some(mv => mv.to === pm.to); } catch (e) {}
+          if (ok) { kcPendingMove = null; await kcCommitMove(user, pm.from, pm.to, pm.promo); }
+          else renderMiniBoard(m, user, matchId);
+        }
+      }
     });
   }
 
@@ -8112,7 +8149,16 @@ const PIECE_IMG = {
 
     let legalTargets = new Set();
     if (selectedSquare && !viewingHistory) {
-      const moves = gameChess.moves({ square: selectedSquare, verbose: true });
+      let hintSrc = gameChess;
+      if (myColor && gameChess.turn() !== myColor) {
+        // プレムーブを選んでいるとき：自分の番だとしたら動けるマスを出す（目安）
+        try {
+          const f = gameChess.fen().split(' '); f[1] = myColor; f[3] = '-';
+          const t = new Chess(f.join(' '));
+          if (t.fen().split(' ')[0] === f[0]) hintSrc = t;
+        } catch (e) {}
+      }
+      const moves = hintSrc.moves({ square: selectedSquare, verbose: true });
       legalTargets = new Set(moves.map(mv => mv.to));
     }
     const checkmateKingSq = (!kcIsPreview && displayChess.in_checkmate())
@@ -8162,6 +8208,7 @@ const PIECE_IMG = {
         if (legalTargets.has(sq)) cell.classList.add(piece ? 'hint-capture' : 'hint-move');
         if (displayLastMove && (displayLastMove.from === sq || displayLastMove.to === sq)) cell.classList.add('last-move');
         if (kcPendingMove && !viewingHistory && (kcPendingMove.from === sq || kcPendingMove.to === sq)) cell.classList.add('pending-move');
+        if (kcPremove && kcPremove.matchId === matchId && !viewingHistory && (kcPremove.from === sq || kcPremove.to === sq)) cell.classList.add('premove');
         if (checkmateKingSq === sq) cell.classList.add('checkmate-king');
         if (m.variant === 'koth' && KC_KOTH_SQ.indexOf(sq) !== -1) cell.style.boxShadow = 'inset 0 0 0 3px rgba(212,160,23,0.9)';
         if (colOrder.indexOf(c) === 0) {
@@ -8382,7 +8429,30 @@ const PIECE_IMG = {
     const matchId = myMatchId;
     const m = latestMatchData;
     if (!m || m.status !== 'active') return;
-    if (m.turn !== myColor) return;
+    if (m.turn !== myColor) {
+      // 相手の番：プレムーブ（次の手の予約）
+      if (!kcPremoveOn || m.timeControl === 'correspondence' || !myColor) return;
+      const tapped = gameChess.get(sq);
+      if (kcPremove) {
+        // 予約があるときに盤をタップしたら、予約を取り消す（自分の駒なら選び直し）
+        kcPremove = null;
+        selectedSquare = (tapped && tapped.color === myColor) ? sq : null;
+        renderMiniBoard(m, user, matchId);
+        return;
+      }
+      if (!selectedSquare || (tapped && tapped.color === myColor && sq !== selectedSquare)) {
+        selectedSquare = (tapped && tapped.color === myColor) ? sq : null;
+        renderMiniBoard(m, user, matchId);
+        return;
+      }
+      if (sq === selectedSquare) { selectedSquare = null; renderMiniBoard(m, user, matchId); return; }
+      const pFrom = selectedSquare;
+      const pPiece = gameChess.get(pFrom);
+      selectedSquare = null;
+      kcPremove = { matchId, from: pFrom, to: sq, promo: (pPiece && pPiece.type === 'p' && (sq[1] === '8' || sq[1] === '1')) ? 'q' : undefined };
+      renderMiniBoard(m, user, matchId);
+      return;
+    }
 
     // 確認待ちの手があるときに盤をタップしたら、その手は取り消して選び直す
     if (kcPendingMove) {
@@ -8424,6 +8494,7 @@ const PIECE_IMG = {
 
   // 実際に手を指してデータベースに保存する
   let kcPendingMove = null;
+  let kcPremove = null; // { matchId, from, to, promo }
   async function kcCommitMove(user, fromSq, toSq, promo) {
     const matchId = myMatchId;
     const m = latestMatchData;
