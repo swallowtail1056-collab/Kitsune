@@ -139,7 +139,7 @@ input, textarea, select, [contenteditable="true"], [contenteditable=""], .kc-sel
 .thumb-turn { font-size:0.7rem; text-align:center; }
 .thumb-turn.my-turn { color:#2d8a3e; font-weight:700; }
   /* チャットモーダル */
-  .kc-fullpanel{position:fixed !important;inset:0;z-index:1900;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 12px 40px;margin:0 !important;box-sizing:border-box;}
+  .kc-fullpanel{position:fixed !important;inset:0;top:0;left:0;right:0;bottom:0;width:100%;height:100%;z-index:1900;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 12px 40px;margin:0 !important;box-sizing:border-box;}
   .kc-panel-back{display:none;margin-bottom:10px;}
   .kc-fullpanel .kc-panel-back{display:inline-block;}
   .chat-modal-overlay{display:none;position:fixed;inset:0;background:#1a1a1a;z-index:2000;align-items:stretch;justify-content:stretch;}
@@ -5331,6 +5331,9 @@ const PIECE_IMG = {
   function kcScrollTo(panel) {
     if (!panel) return;
     ['analysisPanel', 'historyPanel'].forEach(id => { const p = document.getElementById(id); if (p && p !== panel) { p.classList.remove('kc-fullpanel'); p.style.display = 'none'; } });
+    // 全画面の位置がずれて、下に対局の盤が見えてしまうことがあるので、ページのいちばん外側に移してから開く
+    if (!panel.__kcHome) { panel.__kcHome = document.createComment('kc-panel-home'); panel.parentNode.insertBefore(panel.__kcHome, panel); }
+    if (panel.parentNode !== document.body) document.body.appendChild(panel);
     panel.classList.add('kc-fullpanel');
     panel.scrollTop = 0;
     document.body.style.overflow = 'hidden';
@@ -5338,7 +5341,7 @@ const PIECE_IMG = {
   }
   function kcBackToBoard() {
     try { kcViewClosed('panel'); } catch (e) {}
-    ['analysisPanel', 'historyPanel'].forEach(id => { const p = document.getElementById(id); if (p) { p.classList.remove('kc-fullpanel'); p.style.display = 'none'; } });
+    ['analysisPanel', 'historyPanel'].forEach(id => { const p = document.getElementById(id); if (p) { p.classList.remove('kc-fullpanel'); p.style.display = 'none'; if (p.__kcHome && p.__kcHome.parentNode) p.__kcHome.parentNode.insertBefore(p, p.__kcHome); } });
     document.body.style.overflow = '';
     const b = document.getElementById('miniBoard');
     if (b) { try { b.scrollIntoView({ block: 'center' }); } catch (e) {} }
