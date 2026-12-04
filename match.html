@@ -2810,7 +2810,7 @@ applyBoardTheme();
   // ブラウザやホーム画面で開いたときは何もしない。対局が終わったときだけ、全画面広告を出す
   const KC_AD_TEST = false; // テスト中は true(テスト広告)。false で本番の広告(公開用)
   const KC_AD_UNIT = KC_AD_TEST ? 'ca-app-pub-3940256099942544/1033173712' : 'ca-app-pub-1034556404852942/7283368228';
-  const KC_AD_MIN_GAP = 3 * 60 * 1000; // 広告は3分に1回まで
+  const KC_AD_MIN_GAP = 2 * 60 * 1000; // 広告は2分に1回まで
   let kcAdReady = false, kcAdLastShown = 0;
   const kcAdDoneKeys = new Set(), kcAdDoneObjs = new WeakSet();
   function kcAdMob() { return (KC_NATIVE && window.Capacitor && window.Capacitor.Plugins) ? window.Capacitor.Plugins.AdMob : null; }
@@ -2831,7 +2831,7 @@ applyBoardTheme();
       await kcAdPrepare();
     } catch (e) { console.warn('AdMob init failed', e); }
   }
-  // 対局が終わったときに呼ぶ。同じ対局で2回は出さない
+  // 対局・振り返り・パズルなどの区切りで呼ぶ。同じ対局で2回は出さない
   function kcShowGameEndAd(key) {
     const A = kcAdMob(); if (!A || !key) return;
     if (typeof key === 'object') { if (kcAdDoneObjs.has(key)) return; kcAdDoneObjs.add(key); }
@@ -7143,6 +7143,8 @@ const PIECE_IMG = {
     rvState = null;
     document.getElementById('rvOverlay').style.display = 'none';
     document.body.style.overflow = '';
+    // 振り返りを閉じたときも区切りなので広告を出す(2分に1回まで)
+    try { kcShowGameEndAd('review:' + Date.now()); } catch (e) {}
   }
 
   // ⇅ 盤の向きを変える。貼り付けた棋譜では「どちらの立場で見るか」も入れかえて、次からその名前の側で開く
@@ -9318,6 +9320,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     }, 500);
   }
 
+  let kcPzSolvedCount = 0; // 広告用:この起動中に解いたパズルの数
   function onPuzzleSolved() {
     const usedHint = puzzleState.hintUsed;
     puzzleState.hintSq = null;
@@ -9336,6 +9339,9 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     }
     playPuzzleCorrect();
     removeWrongPuzzle(p.order);
+    // パズルは5問解くごとに、次の問題へ移る区切りで広告を出す(2分に1回まで)
+    kcPzSolvedCount++;
+    if (kcPzSolvedCount % 5 === 0) { try { kcShowGameEndAd('puzzle:' + kcPzSolvedCount); } catch (e) {} }
     setTimeout(() => {
       if (puzzleState.reviewMode) { advancePuzzleReview(); }
       else { startPuzzle(puzzleState.index + 1); }
@@ -9714,6 +9720,8 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     midSolved(false);
   };
   document.getElementById('midNextBtn').onclick = () => {
+    // 中盤レッスンは「次へ」を押した区切りで広告を出す(2分に1回まで)
+    try { kcShowGameEndAd('mid:' + Date.now()); } catch (e) {}
     if (midState.idx + 1 < midState.list.length) { midState.idx++; midStartProblem(); return; }
     midState.done = true;
     midSetStatus(() => LANG === 'ja' ? 'このテーマの問題はおしまい!ほかのテーマにも挑戦してみよう。' : "That's all for this theme! Try another one.", 'good');
