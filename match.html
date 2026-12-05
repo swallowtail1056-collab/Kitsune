@@ -2894,6 +2894,48 @@ applyBoardTheme();
     setInterval(kcBannerSync, 1000);          // 画面の切りかえに合わせて出したり隠したりする
   })();
   // ===== ここまで広告 =====
+
+  // ===== 新しい版の自動読み込み（アプリ・ホーム画面アプリの中だけ） =====
+  // サイトの match.html が書き換えられたら、自動で読み込み直す（アプリを完全に閉じてもらわなくてよい）。
+  // 対局・パズル・振り返り・メニュー・文字の入力中は待って、ホーム画面にいるときだけ読み込み直す。
+  // 版の目印はサーバーが返す ETag / Last-Modified を使うので、更新のたびに番号を書きかえる必要はない
+  const KC_VER_ON = KC_NATIVE || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  let kcVerBase = null, kcVerPending = false, kcVerBusy = false;
+  async function kcVerFetch() {
+    try {
+      const r = await fetch(location.pathname + '?kcv=' + Date.now(), { method: 'HEAD', cache: 'no-store' });
+      if (!r.ok) return null;
+      return r.headers.get('etag') || r.headers.get('last-modified') || null;
+    } catch (e) { return null; }
+  }
+  function kcVerSafe() {
+    try {
+      if (!kcBannerWanted()) return false; // 対局・パズル・振り返り・チャットなどの最中
+      const mo = document.getElementById('kcMenuOverlay'); if (mo && mo.style.display !== 'none' && mo.style.display !== '') return false;
+      const ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+  async function kcVerCheck() {
+    if (!KC_VER_ON || kcVerBusy || document.visibilityState !== 'visible') return;
+    kcVerBusy = true;
+    try {
+      if (!kcVerPending) {
+        const v = await kcVerFetch();
+        if (!v) return;
+        if (kcVerBase === null) { kcVerBase = v; return; } // 起動したときの版を覚えておく
+        if (v !== kcVerBase) kcVerPending = true;
+      }
+      if (kcVerPending && kcVerSafe()) location.reload();
+    } finally { kcVerBusy = false; }
+  }
+  if (KC_VER_ON) {
+    setTimeout(kcVerCheck, 5000);                                                   // 起動したときの版
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kcVerCheck(); }); // 裏から戻ってきたとき
+    setInterval(kcVerCheck, 10 * 60 * 1000);                                        // 開きっぱなしのときも10分ごとに確認
+    setInterval(() => { if (kcVerPending) kcVerCheck(); }, 15000);                  // 新しい版があれば、ホームに戻るのを待って読み込み直す
+  }
+  // ===== ここまで自動読み込み =====
   document.getElementById('loginBtn').onclick = async () => {
     if (KC_NATIVE) {
       try { await signInWithCredential(auth, await kcNativeGoogleCredential()); }
