@@ -4213,6 +4213,7 @@ await set(ref(db, 'matches/' + matchId), {
   let openedMatchUnsub = null;
   let activeMatchListeners = {};
   let activeMatchSummaries = {};
+  let kcCurrentIds = new Set();
 
   function renderThumbBoard(container, fen, flip) {
     container.innerHTML = '';
@@ -4315,13 +4316,24 @@ await set(ref(db, 'matches/' + matchId), {
         turnEl.textContent = LANG === 'ja' ? '🔄 再戦の申し込み' : '🔄 Rematch request';
         turnEl.classList.add('my-turn');
       } else if (s.phase === 'finished') {
-        turnEl.textContent = LANG === 'ja' ? '終局' : 'Finished';
+        const r = s.result || { text: LANG === 'ja' ? '終局' : 'Finished', color: '' };
+        turnEl.textContent = r.text;
+        if (r.color) { turnEl.style.color = r.color; turnEl.style.fontWeight = '800'; }
       } else {
         turnEl.textContent = myTurn ? (LANG === 'ja' ? 'あなたの番' : 'Your turn') : (LANG === 'ja' ? '相手の番' : "Opponent's turn");
       }
       card.appendChild(boardEl);
       card.appendChild(namesEl);
       card.appendChild(turnEl);
+      if (s.phase === 'finished' && !s.rematch) {
+        // 結果を見たら ✓ で消す（タップすると最後の盤面を大きく見られる）
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.textContent = LANG === 'ja' ? '✓ 確認' : '✓ OK';
+        okBtn.style.cssText = 'display:block;margin:4px auto 0;padding:3px 12px;font-size:0.8rem;font-weight:700;border-radius:12px;border:1px solid #bbb;background:#fff;color:#333;cursor:pointer;';
+        okBtn.onclick = (ev) => { ev.stopPropagation(); okBtn.disabled = true; kcDismissFinished(matchId); };
+        card.appendChild(okBtn);
+      }
       card.onclick = () => openMatch(auth.currentUser, matchId);
       list.appendChild(card);
     });
@@ -4339,8 +4351,40 @@ await set(ref(db, 'matches/' + matchId), {
   // 対局を実際に開いていなくても、終了した対局のレーティングを確実に反映させるための軽量処理
   async function handleMatchEndInBackground(matchId, m, user, myColor) {
     try { await kcMatchEndApply(matchId, m, user, myColor); } catch (e) { console.warn('match end', e); }
-    // 終局した対局は「進行中の対局」一覧からも取り除く（レーティングの反映に失敗しても、一覧からは消す）
-    try { await remove(ref(db, 'currentMatches/' + user.uid + '/' + matchId)); } catch (e) { console.warn('remove currentMatch', e); }
+    // 終局した対局は、結果の盤面を一覧に残す。消すのは本人が確認したとき（✓ボタン、または対局を開いてから戻ったとき）
+    // 手が指されずに中止になった対局だけは、見るものがないのですぐ消す
+    if (m.status === 'aborted') {
+      try { await remove(ref(db, 'currentMatches/' + user.uid + '/' + matchId)); } catch (e) { console.warn('remove currentMatch', e); }
+    }
+  }
+  // 終局した対局の結果（自分から見た勝ち・負け・引き分けと理由）
+  function kcMyResultLabel(m, myC) {
+    const ja = LANG === 'ja';
+    let gc = null; try { gc = new Chess(m.fen); } catch (e) {}
+    let st = m.status;
+    if (st === 'timeout' && gc && gc.game_over()) st = 'active';
+    let res = null, why = '';
+    if (st === 'timeout') { res = m.winner === myC ? 1 : 0; why = ja ? '時間切れ' : 'on time'; }
+    else if (st === 'resigned') {
+      res = m.winner === myC ? 1 : 0;
+      why = m.kothWin ? (ja ? 'キング・オブ・ザ・ヒル' : 'King of the Hill') : m.threeWin ? (ja ? '3チェック' : '3 checks') : (ja ? '投了' : 'by resignation');
+    }
+    else if (st === 'draw_agreed') { res = 0.5; why = ja ? '合意' : 'by agreement'; }
+    else if (gc && gc.game_over()) {
+      if (gc.in_checkmate()) { res = (m.turn === 'w' ? 'b' : 'w') === myC ? 1 : 0; why = ja ? 'チェックメイト' : 'checkmate'; }
+      else { res = 0.5; why = gc.in_stalemate() ? (ja ? 'ステイルメイト' : 'stalemate') : gc.in_threefold_repetition() ? (ja ? '3回同じ局面' : 'repetition') : gc.insufficient_material() ? (ja ? '駒不足' : 'insufficient material') : (ja ? '50手ルール' : '50-move rule'); }
+    }
+    if (res === null) return { text: ja ? '終局' : 'Finished', color: '' };
+    const head = res === 1 ? (ja ? '🏆 勝ち' : '🏆 You won') : res === 0 ? (ja ? '負け' : 'You lost') : (ja ? '½ 引き分け' : '½ Draw');
+    return { text: head + (LANG === 'ja' ? '（' + why + '）' : ' (' + why + ')'), color: res === 1 ? '#2e7d32' : res === 0 ? '#c62828' : '#666' };
+  }
+  // 結果を確認したので、一覧から消す
+  function kcDismissFinished(matchId) {
+    const u = auth.currentUser;
+    if (!u || !matchId) return;
+    const s = activeMatchSummaries[matchId];
+    if (s && s.phase !== 'finished') return;
+    remove(ref(db, 'currentMatches/' + u.uid + '/' + matchId)).catch((e) => console.warn('dismiss', e));
   }
   async function kcMatchEndApply(matchId, m, user, myColor) {
     // チェックメイトのあとに時計が0になって「時間切れ」と記録された対局は、盤の結果（チェックメイトなど）で扱う
@@ -4380,6 +4424,7 @@ await set(ref(db, 'matches/' + matchId), {
     onValue(ref(db, 'currentMatches/' + user.uid), (snap) => {
       const data = snap.val() || {};
       const matchIds = Object.keys(data);
+      kcCurrentIds = new Set(matchIds);
 
       // 消えた対局のリスナーを解除
       Object.keys(activeMatchListeners).forEach(matchId => {
@@ -4396,6 +4441,7 @@ await set(ref(db, 'matches/' + matchId), {
         activeMatchListeners[matchId] = onValue(ref(db, 'matches/' + matchId), (matchSnap) => {
           const m = matchSnap.val();
           if (!m) return;
+          if (!kcCurrentIds.has(matchId)) return; // もう一覧から消した対局は、遅れて届いた知らせで戻さない
           const myC = (m.white === user.uid) ? 'w' : 'b';
           let phase = 'active';
           if (m.status === 'waiting') {
@@ -4416,7 +4462,8 @@ await set(ref(db, 'matches/' + matchId), {
             fen: m.fen,
             status: m.status,
             phase: phase,
-            rematch: rematchForMe
+            rematch: rematchForMe,
+            result: phase === 'finished' ? kcMyResultLabel(m, myC) : null
           };
           if (rematchForMe) { kcMatchEndApply(matchId, m, user, myC).catch(() => {}); }
           else if (phase === 'finished') handleMatchEndInBackground(matchId, m, user, myC);
@@ -4424,9 +4471,8 @@ await set(ref(db, 'matches/' + matchId), {
         });
       });
 
-      if (matchIds.length === 0) {
-        renderActiveMatchesList();
-      }
+      // 一覧から消えた対局があっても、すぐにかき直す
+      renderActiveMatchesList();
     });
   }
 
@@ -4434,6 +4480,13 @@ await set(ref(db, 'matches/' + matchId), {
 
   function closeOpenedMatch() {
     kcPremoves = [];
+    // 終わった対局を開いて見てから戻ったら、確認したことにして一覧から消す（再戦の申し込みが来ているときは残す）
+    try {
+      const mid = myMatchId;
+      if (mid && activeMatchSummaries[mid] && activeMatchSummaries[mid].phase === 'finished' && !activeMatchSummaries[mid].rematch) {
+        kcDismissFinished(mid);
+      }
+    } catch (e) {}
     if (openedMatchUnsub) { openedMatchUnsub(); openedMatchUnsub = null; }
     if (oppPresenceUnsub) { oppPresenceUnsub(); oppPresenceUnsub = null; }
     kcOppOfflineSince = null;
