@@ -855,7 +855,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signInAnonymously, signOut, deleteUser, reauthenticateWithPopup, linkWithPopup, linkWithRedirect, onAuthStateChanged, signInWithCredential, linkWithCredential, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-  import { getDatabase, ref, set, get, push, update, remove, onValue, onDisconnect, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+  import { getDatabase, ref, set, get, push, update, remove, onValue, onDisconnect, serverTimestamp, runTransaction, goOffline, goOnline } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
   import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
   import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 
@@ -7946,6 +7946,9 @@ const PIECE_IMG = {
     const clockEl = document.getElementById('gameClock');
     const oppName = myColor === 'w' ? m.blackName : m.whiteName;
     const myTurn = m.turn === myColor;
+    // 対局が終わったら、選んでいた駒の印（動ける場所の点）を消す
+    try { if (m.status !== 'active' || gameChess.game_over()) selectedSquare = null; } catch (e) {}
+    try { kcConnBanner(); } catch (e) {}
     try { kcRenderThreeBar(document.getElementById('kcThreeBar'), m.variant === '3check', kcCheckCount(m.moves, myColor), kcCheckCount(m.moves, myColor === 'w' ? 'b' : 'w'), { ja: '相手', en: 'Opponent' }); } catch (e) {}
 
     if (lastLikeRenderedMatchId !== matchId) {
@@ -9055,6 +9058,53 @@ function startClockTicker(user) {
   // sessions/{uid}/{この画面の番号} = { device: 端末の番号, kind: 端末の種類, ts: 時刻 }
   // 同じブラウザのタブどうしは「同じ端末」として数えない（端末の番号が同じため）。
   let kcSessRef = null, kcSessUnsub = null, kcSessBeat = null;
+
+  // ===== 対局中の接続の見張り =====
+  // スマホでは、画面は動いているのに通信だけが止まることがある。そのあいだ相手の手が届かず、
+  // 「相手の番」のまま自分の時間がなくなってしまう。持ち時間のある対局のあいだは、5秒ごとにサーバーへ小さく書きこんで、
+  // 返事が4秒来なければ、つなぎ直して、画面にお知らせを出す。
+  let kcConnOk = true, kcPingBusy = false, kcPingFails = 0;
+  try { onValue(ref(db, '.info/connected'), (s) => { kcConnOk = s.val() === true; kcConnBanner(); }); } catch (e) {}
+  function kcLiveMatch() {
+    const md = latestMatchData;
+    return !!(md && myMatchId && myColor && md.status === 'active' && md.timeControl !== 'correspondence');
+  }
+  function kcConnBanner() {
+    let el = document.getElementById('kcConnWarn');
+    const show = kcLiveMatch() && (!kcConnOk || kcPingFails > 0);
+    if (!show) { if (el) el.style.display = 'none'; return; }
+    if (!el) {
+      const st = document.getElementById('gameStatus');
+      const row = st ? st.parentNode : null;
+      if (!row || !row.parentNode) return;
+      el = document.createElement('div');
+      el.id = 'kcConnWarn';
+      el.style.cssText = 'margin:6px 0;padding:6px 10px;border-radius:10px;background:#c62828;color:#fff;font-weight:700;font-size:0.9rem;text-align:center;';
+      row.parentNode.insertBefore(el, row);
+    }
+    el.textContent = LANG === 'ja' ? '📶 通信が止まっています。つなぎ直しています…（表示が古いかもしれません）' : '📶 Connection lost. Reconnecting… (the board may be out of date)';
+    el.style.display = 'block';
+  }
+  function kcLiveWatchTick() {
+    if (!kcLiveMatch() || document.visibilityState !== 'visible' || !kcSessRef) { kcPingFails = 0; kcConnBanner(); return; }
+    if (kcPingBusy) return;
+    kcPingBusy = true;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true; kcPingBusy = false; kcPingFails++;
+      kcConnBanner();
+      try { goOffline(db); setTimeout(() => { try { goOnline(db); } catch (e) {} }, 300); } catch (e) {}
+    }, 4000);
+    update(kcSessRef, { ts: serverTimestamp() }).then(() => {
+      clearTimeout(timer);
+      if (!settled) { settled = true; kcPingBusy = false; }
+      kcPingFails = 0; kcConnBanner();
+    }).catch(() => { clearTimeout(timer); if (!settled) { settled = true; kcPingBusy = false; } });
+  }
+  setInterval(kcLiveWatchTick, 5000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { kcPingBusy = false; kcLiveWatchTick(); } });
+  window.addEventListener('online', () => { kcPingBusy = false; kcLiveWatchTick(); });
   // 端末の番号は、上の kcDeviceId()（対局の記録にも使っているもの）を使う
   function kcDeviceKind() {
     const ua = navigator.userAgent || '';
