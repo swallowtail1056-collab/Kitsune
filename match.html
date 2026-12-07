@@ -399,7 +399,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <summary style="cursor:pointer;font-weight:700;" data-ja="💡 持ち時間とインクリメントとは？(クリックで開く)" data-en="💡 What are time controls and increments? (tap to open)">💡 持ち時間とインクリメントとは？(クリックで開く)</summary>
 <p style="font-size:0.92rem;" data-ja="持ち時間は、1局の中で自分が考えるのに使える時間の合計です。自分の番のあいだだけ時計が減り、0になると時間切れで負けになります。KitsuneChessでは、短い順にBullet(2分)・Blitz(5分)・Rapid(10分)から選べます。" data-en="A time control is the total thinking time you can use in one game. Your clock only runs on your turn, and if it reaches zero you lose on time. On KitsuneChess you can choose, from shortest to longest, Bullet (2 minutes), Blitz (5 minutes) or Rapid (10 minutes).">持ち時間は、1局の中で自分が考えるのに使える時間の合計です。自分の番のあいだだけ時計が減り、0になると時間切れで負けになります。KitsuneChessでは、短い順にBullet(2分)・Blitz(5分)・Rapid(10分)から選べます。</p>
 <p style="font-size:0.92rem;" data-ja="インクリメントとは、1手指すごとに持ち時間が少しずつ足される仕組みです。Bulletは1手ごとに1秒、Blitzは3秒、Rapidは5秒が足されます。時間が少なくなっても、手を指すたびに時間が増えるので、あわてずに済みます。" data-en="An increment adds a little time to your clock after every move: 1 second per move in Bullet, 3 seconds in Blitz and 5 seconds in Rapid. Even when you're low on time, each move gives you a bit back, so you don't have to panic.">インクリメントとは、1手指すごとに持ち時間が少しずつ足される仕組みです。Bulletは1手ごとに1秒、Blitzは3秒、Rapidは5秒が足されます。時間が少なくなっても、手を指すたびに時間が増えるので、あわてずに済みます。</p>
-<p style="font-size:0.92rem;" data-ja="「固定」を選ぶと、時間は足されません。忙しい人向けの「通信対局」は、1手ごとに最大3日まで考えられる対局です。" data-en="If you choose &quot;Fixed,&quot; no time is added. &quot;Correspondence&quot; games, for busy players, give you up to 3 days for each move.">「固定」を選ぶと、時間は足されません。忙しい人向けの「通信対局」は、1手ごとに最大3日まで考えられる対局です。</p>
+<p style="font-size:0.92rem;" data-ja="「固定」を選ぶと、時間は足されません。忙しい人向けの「通信対局」は、1手ごとに最大1日・3日・7日まで考えられる対局です（友達との対局で選べます。ランダム対戦は3日です）。" data-en="If you choose &quot;Fixed,&quot; no time is added. &quot;Correspondence&quot; games, for busy players, give you up to 1, 3 or 7 days for each move (you choose when challenging a friend; random games use 3 days).">「固定」を選ぶと、時間は足されません。忙しい人向けの「通信対局」は、1手ごとに最大1日・3日・7日まで考えられる対局です（友達との対局で選べます。ランダム対戦は3日です）。</p>
 </details>
 </details>
 
@@ -2160,6 +2160,10 @@ applyBoardTheme();
   });
 
   const TC_LABELS = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', correspondence: (LANG === 'ja' ? '通信対局' : 'Correspondence') };
+  // 通信対局の1手の日数（1・3・7日）。前からある対局は3日
+  const KC_DAY_MS = 24 * 60 * 60 * 1000;
+  function kcCorrDays(x) { const d = x && Number(x.corrDays); return (d === 1 || d === 3 || d === 7) ? d : 3; }
+  function kcCorrLabel(x) { const d = kcCorrDays(x); return LANG === 'ja' ? '通信対局（1手' + d + '日）' : 'Correspondence (' + d + (d === 1 ? ' day' : ' days') + '/move)'; }
 
   async function openProfileModal(user, targetUid) {
     const overlay = document.getElementById('profileModalOverlay');
@@ -3603,6 +3607,7 @@ applyBoardTheme();
         try {
           await set(ref(db, 'matchInvites/' + friendUid + '/' + user.uid), {
             username: myName, sentAt: Date.now(), timeControl: opt.key, fixed: fixed,
+            corrDays: opt.key === 'correspondence' ? (opt.days || 3) : null,
             rated: (kothCheckbox.checked || threeCheckbox.checked) ? false : ratedCheckbox.checked,
             variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : null)
           });
@@ -3639,12 +3644,14 @@ applyBoardTheme();
       const corrRow = document.createElement('div');
       tcPanel.appendChild(corrRowLabel);
       tcPanel.appendChild(corrRow);
-      const corrBtn = document.createElement('button');
-      corrBtn.textContent = LANG === 'ja' ? '通信対局(1手3日)' : 'Correspondence (3 days/move)';
-      corrBtn.style.fontSize = '0.8rem';
-      corrBtn.style.background = '#5a3a1a';
-      corrBtn.onclick = () => sendInvite({ key: 'correspondence' }, true);
-      corrRow.appendChild(corrBtn);
+      [1, 3, 7].forEach((d) => {
+        const corrBtn = document.createElement('button');
+        corrBtn.textContent = LANG === 'ja' ? ('1手' + d + '日') : (d + (d === 1 ? ' day' : ' days') + '/move');
+        corrBtn.style.fontSize = '0.8rem';
+        corrBtn.style.background = '#5a3a1a';
+        corrBtn.onclick = () => sendInvite({ key: 'correspondence', days: d }, true);
+        corrRow.appendChild(corrBtn);
+      });
 
       challengeBtn.onclick = async () => {
         if (hasPendingInvite) {
@@ -4088,9 +4095,10 @@ await set(ref(db, 'matches/' + matchId), {
       correspondence: { base: 3 * 24 * 60 * 60 * 1000, inc: 0 }
     };
     const timeControl = info.timeControl && TC_MS[info.timeControl] ? info.timeControl : 'rapid';
-    const baseMs = TC_MS[timeControl].base;
-    const incMs = info.fixed ? 0 : TC_MS[timeControl].inc;
     const isCorrespondence = timeControl === 'correspondence';
+    const corrDays = isCorrespondence ? kcCorrDays(info) : null;
+    const baseMs = isCorrespondence ? corrDays * KC_DAY_MS : TC_MS[timeControl].base;
+    const incMs = info.fixed ? 0 : TC_MS[timeControl].inc;
     await set(ref(db, 'matches/' + matchId), {
       white: iAmWhite ? user.uid : fromUid,
       black: iAmWhite ? fromUid : user.uid,
@@ -4106,6 +4114,7 @@ await set(ref(db, 'matches/' + matchId), {
       whiteJoined: isCorrespondence ? true : false,
       blackJoined: isCorrespondence ? true : false,
       turnStartedAt: isCorrespondence ? kcNow() : null,
+      corrDays: corrDays,
       rated: !kcIsVariant(info.variant) && info.rated !== false && !(await window.kcInvolvesGuest(user.uid, fromUid)),
       variant: kcIsVariant(info.variant) ? info.variant : null
     });
@@ -4140,7 +4149,7 @@ await set(ref(db, 'matches/' + matchId), {
       if (kcToastShown.has(key)) return;
       kcToastShown.add(key);
       const ja = LANG === 'ja';
-      const tc = TC_LABELS[info.timeControl] || (ja ? 'ラピッド' : 'Rapid');
+      const tc = info.timeControl === 'correspondence' ? kcCorrLabel(info) : (TC_LABELS[info.timeControl] || (ja ? 'ラピッド' : 'Rapid'));
       const toast = document.createElement('div');
       toast.dataset.key = key;
       toast.style.cssText = 'pointer-events:auto;width:100%;max-width:520px;box-sizing:border-box;display:flex;align-items:center;gap:8px;background:var(--card);color:var(--text);border:2px solid var(--brown);border-radius:12px;padding:10px 10px 10px 12px;box-shadow:0 4px 14px rgba(0,0,0,0.3);';
@@ -7899,7 +7908,7 @@ const PIECE_IMG = {
             const oppName = myColor === 'w' ? m.blackName : m.whiteName;
             const tc = RM_TC_MS[m.timeControl] ? m.timeControl : 'rapid';
             const isCorr = tc === 'correspondence';
-            const baseMs = RM_TC_MS[tc].base;
+            const baseMs = isCorr ? kcCorrDays(m) * KC_DAY_MS : RM_TC_MS[tc].base;
             await set(ref(db, 'matches/' + newMatchId), {
               white: myColorNew === 'w' ? myUid : oppUid,
               black: myColorNew === 'w' ? oppUid : myUid,
@@ -7915,6 +7924,7 @@ const PIECE_IMG = {
               whiteJoined: isCorr,
               blackJoined: isCorr,
               turnStartedAt: isCorr ? kcNow() : null,
+              corrDays: isCorr ? kcCorrDays(m) : null,
               rated: !kcIsVariant(m.variant) && m.rated !== false && !(await window.kcInvolvesGuest(myUid, oppUid)),
               variant: kcIsVariant(m.variant) ? m.variant : null
             });
@@ -8181,7 +8191,7 @@ const PIECE_IMG = {
       const bTime = m.blackTime - (m.turn === 'b' && m.status === 'active' ? elapsed : 0);
       const myTime = myColor === 'w' ? wTime : bTime;
       const oppTime = myColor === 'w' ? bTime : wTime;
-      const tcLabel = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid' }[m.timeControl] || '';
+      const tcLabel = m.timeControl === 'correspondence' ? kcCorrLabel(m) : ({ bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid' }[m.timeControl] || '');
       const incLabel = m.increment ? ('+' + (m.increment / 1000) + 's') : '';
       clockEl.textContent = tcLabel + incLabel + '　' +
         (LANG === 'ja' ? '相手 ' : 'Opponent ') + fmtTime(oppTime) + '　|　' +
@@ -8667,7 +8677,7 @@ const PIECE_IMG = {
           });
           return;
         }
-        const CORRESPONDENCE_PER_MOVE_MS = 3 * 24 * 60 * 60 * 1000;
+        const CORRESPONDENCE_PER_MOVE_MS = kcCorrDays(m) * KC_DAY_MS;
         const newTime = m.timeControl === 'correspondence'
           ? CORRESPONDENCE_PER_MOVE_MS
           : remainingAfterMove + (m.increment || 0);
@@ -8735,7 +8745,7 @@ const PIECE_IMG = {
   const bTime = m.blackTime - (m.turn === 'b' && running ? elapsed : 0);
   const myTime = myColor === 'w' ? wTime : bTime;
   const oppTime = myColor === 'w' ? bTime : wTime;
-  const tcLabel = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid' }[m.timeControl] || '';
+  const tcLabel = m.timeControl === 'correspondence' ? kcCorrLabel(m) : ({ bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid' }[m.timeControl] || '');
   const incLabel = m.increment ? ('+' + (m.increment / 1000) + 's') : '';
   clockEl.textContent = tcLabel + incLabel + '　' +
     (LANG === 'ja' ? '相手 ' : 'Opponent ') + fmtTime(oppTime) + '　|　' +
