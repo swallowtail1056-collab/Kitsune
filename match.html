@@ -14,10 +14,15 @@
 <script>if (typeof Chess === 'undefined') document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"><\/script>');</script>
 <script>
 // アプリ（ホーム画面・Google Play のアプリ）として開いたかを覚えておく（Android アプリの案内を出さないためなどに使う）
-// ※ AdSense の広告コードは 2026/11/23 に外した（また申請するときは、ここで読み込む）
+// アプリとして開いたときは AdSense の広告を読み込まない。ブラウザで開いたときだけ読み込む（2026/12/10 に戻した）
 (function(){
   var isApp = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true || (document.referrer || '').indexOf('android-app://') === 0 || (navigator.userAgent || '').indexOf('KitsuneChessApp') >= 0 || !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   try { if (isApp) sessionStorage.setItem('kcIsApp', '1'); if (sessionStorage.getItem('kcIsApp') === '1') isApp = true; } catch (e) {}
+  if (isApp) return;
+  var s = document.createElement('script');
+  s.async = true; s.crossOrigin = 'anonymous';
+  s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1034556404852942';
+  document.head.appendChild(s);
 })();
 </script>
 <style>
