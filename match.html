@@ -670,6 +670,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <button id="moveConfirmCancel" type="button" style="background:#8a3b2e;font-size:1rem;padding:10px 22px;" data-ja="✖ 取り消し" data-en="✖ Cancel">✖ 取り消し</button>
       <button id="moveConfirmOk" type="button" style="background:#2e7d32;font-size:1rem;padding:10px 22px;" data-ja="✔ 決定" data-en="✔ Confirm">✔ 決定</button>
     </div>
+    <div id="kcCondBox" style="display:none;margin:8px 0;padding:10px;border:1px solid rgba(124,74,30,0.35);border-radius:10px;background:var(--input-bg);font-size:0.88rem;"></div>
     <div id="matchLikeArea" style="margin-top:6px;"></div>
     <div id="matchEndExtras" style="display:none;margin-top:10px;padding:10px;border:1px solid rgba(124,74,30,0.3);border-radius:8px;background:var(--input-bg);">
       <p id="openingInfo" style="margin:0 0 8px;font-size:0.9rem;"></p>
@@ -8002,6 +8003,7 @@ const PIECE_IMG = {
     // 対局が終わったら、選んでいた駒の印（動ける場所の点）を消す
     try { if (m.status !== 'active' || gameChess.game_over()) selectedSquare = null; } catch (e) {}
     try { kcConnBanner(); } catch (e) {}
+    try { kcRenderCond(m, matchId); } catch (e) { console.warn('cond', e); }
     try { kcRenderThreeBar(document.getElementById('kcThreeBar'), m.variant === '3check', kcCheckCount(m.moves, myColor), kcCheckCount(m.moves, myColor === 'w' ? 'b' : 'w'), { ja: '相手', en: 'Opponent' }); } catch (e) {}
 
     if (lastLikeRenderedMatchId !== matchId) {
@@ -8707,6 +8709,84 @@ const PIECE_IMG = {
     out.delete(from);
     return out;
   }
+  // ===== 🔀 条件つきの手（通信対局だけ） =====
+  // 相手の番のときに「相手がこの手を指したら、自分はこの手」と予約しておく。
+  // 予約は今の局面（何手目か）とセット。相手がちがう手を指したり、予約が使われたりしたら、自動で消える。
+  let kcCondSig = '';
+  function kcCondMine(m) {
+    const c = m && m.cond && myColor ? m.cond[myColor] : null;
+    return (c && c.ply === (m.moves || []).length) ? (c.lines || []) : [];
+  }
+  function kcRenderCond(m, matchId) {
+    const box = document.getElementById('kcCondBox');
+    if (!box) return;
+    const show = !!(m && myColor && m.status === 'active' && m.timeControl === 'correspondence' && m.turn !== myColor && gameChess && !gameChess.game_over() && boardPly === null);
+    if (!show) { box.style.display = 'none'; kcCondSig = ''; return; }
+    const lines = kcCondMine(m);
+    const sig = matchId + '|' + (m.moves || []).length + '|' + JSON.stringify(lines) + '|' + LANG;
+    box.style.display = 'block';
+    if (sig === kcCondSig) return; // 選んでいる途中で作り直さない
+    kcCondSig = sig;
+    const ja = LANG === 'ja';
+    box.innerHTML = '';
+    const h = document.createElement('div');
+    h.style.cssText = 'font-weight:800;margin-bottom:4px;';
+    h.textContent = ja ? '🔀 条件つきの手' : '🔀 Conditional moves';
+    box.appendChild(h);
+    const note = document.createElement('div');
+    note.style.cssText = 'font-size:0.78rem;color:var(--text-muted);margin-bottom:6px;';
+    note.textContent = ja ? '相手が次にこの手を指したら、自分の手をすぐに指します。相手がちがう手を指したら、予約は自動で消えます。'
+                          : "If your opponent plays this move next, your reply is played right away. If they play something else, it's removed automatically.";
+    box.appendChild(note);
+    const save = async (newLines) => {
+      try {
+        await set(ref(db, 'matches/' + matchId + '/cond/' + myColor), newLines.length ? { ply: (m.moves || []).length, lines: newLines } : null);
+      } catch (e) { alert((ja ? '保存できませんでした：' : 'Could not save: ') + (e.code || e.message)); }
+    };
+    lines.forEach((l, i) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:3px 0;';
+      const t = document.createElement('span');
+      t.style.cssText = 'font-weight:700;';
+      t.textContent = (ja ? '相手 ' : 'Opponent ') + l.trig + '  →  ' + (ja ? '自分 ' : 'You ') + l.reply;
+      const x = document.createElement('button');
+      x.type = 'button'; x.textContent = '✖';
+      x.style.cssText = 'padding:2px 8px;font-size:0.8rem;background:#8a3b2e;';
+      x.onclick = () => save(lines.filter((_, k) => k !== i));
+      row.appendChild(t); row.appendChild(x); box.appendChild(row);
+    });
+    // 追加：相手の手 → 自分の返し手
+    const addRow = document.createElement('div');
+    addRow.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;';
+    const selOpp = document.createElement('select');
+    const selMe = document.createElement('select');
+    const used = new Set(lines.map(l => l.trig));
+    const oppMoves = gameChess.moves().filter(sn => !used.has(sn));
+    const opt = (sel, v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); };
+    opt(selOpp, '', ja ? '相手の手' : "Opponent's move");
+    oppMoves.forEach(sn => opt(selOpp, sn, sn));
+    const fillMe = () => {
+      selMe.innerHTML = '';
+      opt(selMe, '', ja ? '自分の返し手' : 'Your reply');
+      if (!selOpp.value) { selMe.disabled = true; return; }
+      const c = new Chess(gameChess.fen());
+      c.move(selOpp.value);
+      c.moves().forEach(sn => opt(selMe, sn, sn));
+      selMe.disabled = c.moves().length === 0;
+    };
+    selOpp.onchange = fillMe; fillMe();
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button'; addBtn.textContent = ja ? '＋ 予約' : '+ Add';
+    addBtn.style.cssText = 'padding:4px 12px;font-size:0.85rem;background:#2e7d32;';
+    addBtn.onclick = () => {
+      if (!selOpp.value || !selMe.value) return;
+      save(lines.concat([{ trig: selOpp.value, reply: selMe.value }]));
+    };
+    const arrow = document.createElement('span'); arrow.textContent = '→';
+    addRow.appendChild(selOpp); addRow.appendChild(arrow); addRow.appendChild(selMe); addRow.appendChild(addBtn);
+    if (oppMoves.length) box.appendChild(addRow);
+  }
+
   async function kcCommitMove(user, fromSq, toSq, promo) {
     const matchId = myMatchId;
     const m = latestMatchData;
@@ -8731,19 +8811,37 @@ const PIECE_IMG = {
         const moveHistory = (m.moves || []).concat([{ san: move.san, color: move.color, captured: move.captured || null }]);
         const kothWon = m.variant === 'koth' && kcKothWinMove(move);
         const threeWon = m.variant === '3check' && !gameChess.in_checkmate() && kcCheckCount(moveHistory, myColor) >= 3;
+        // 🔀 条件つきの手：相手が「この局面で、この手が来たら」と予約していて、今の手がそれなら、相手の手もすぐに指す
+        const oppColorC = myColor === 'w' ? 'b' : 'w';
+        const condC = m.cond && m.cond[oppColorC];
+        let condReply = null;
+        if (m.timeControl === 'correspondence' && condC && condC.ply === (m.moves || []).length && !kothWon && !threeWon && !gameChess.game_over()) {
+          const hit = (condC.lines || []).find(l => l && l.trig === move.san);
+          if (hit) { try { condReply = gameChess.move(hit.reply) || null; } catch (e) { condReply = null; } }
+        }
+        let finalHistory = moveHistory, extra = {};
+        if (condReply) {
+          finalHistory = moveHistory.concat([{ san: condReply.san, color: condReply.color, captured: condReply.captured || null, cond: true }]);
+          const oppTimeKey = myColor === 'w' ? 'blackTime' : 'whiteTime';
+          extra = { [oppTimeKey]: CORRESPONDENCE_PER_MOVE_MS, lastMove: { from: condReply.from, to: condReply.to } };
+          if (m.variant === 'koth' && kcKothWinMove(condReply)) extra = { ...extra, status: 'resigned', winner: oppColorC, kothWin: true };
+          if (m.variant === '3check' && !gameChess.in_checkmate() && kcCheckCount(finalHistory, oppColorC) >= 3) extra = { ...extra, status: 'resigned', winner: oppColorC, threeWin: true };
+        }
         try {
           await set(ref(db, 'matches/' + matchId), {
             ...m, fen: gameChess.fen(), turn: gameChess.turn(),
             [myTimeKey]: newTime, turnStartedAt: kcNow(),
             lastMove: { from: move.from, to: move.to },
-            moves: moveHistory,
+            moves: finalHistory,
             drawOfferBy: null, takebackRequestBy: null,
+            cond: null, // 予約は1手ごと：使っても使わなくても、ここで消す
             ...(kothWon ? { status: 'resigned', winner: myColor, kothWin: true } : {}),
-            ...(threeWon ? { status: 'resigned', winner: myColor, threeWin: true } : {})
+            ...(threeWon ? { status: 'resigned', winner: myColor, threeWin: true } : {}),
+            ...extra
           });
         } catch (err) {
           // 手を送れなかったときは、盤をもとに戻して知らせる（だまって相手に届かない、をなくす）
-          try { gameChess.undo(); } catch (e) {}
+          try { if (condReply) gameChess.undo(); gameChess.undo(); } catch (e) {}
           renderMiniBoard(m, user, matchId);
           const st = document.getElementById('gameStatus');
           if (st) st.textContent = (LANG === 'ja' ? '⚠️ 手を送れませんでした。もう一度指してください。（' : '⚠️ Your move could not be sent. Please try again. (') + ((err && (err.code || err.message)) || 'error') + ')';
