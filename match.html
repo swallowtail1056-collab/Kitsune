@@ -2016,8 +2016,27 @@ applyBoardTheme();
   // 👑 King of the Hill：キングが中央の4マスに着いたら勝ち
   const KC_KOTH_SQ = ['d4', 'd5', 'e4', 'e5'];
   function kcKothWinMove(mv) { return !!mv && mv.piece === 'k' && KC_KOTH_SQ.indexOf(mv.to) !== -1; }
-  function kcIsVariant(v) { return v === 'koth' || v === '3check'; }
-  function kcVariantTag(v, ja) { return v === 'koth' ? '👑 King of the Hill' : v === '3check' ? (ja ? '⚡ スリーチェック' : '⚡ Three-check') : ''; }
+  function kcIsVariant(v) { return v === 'koth' || v === '3check' || v === 'c960'; }
+  function kcVariantTag(v, ja) { return v === 'koth' ? '👑 King of the Hill' : v === '3check' ? (ja ? '⚡ スリーチェック' : '⚡ Three-check') : v === 'c960' ? '🎲 Chess960' : ''; }
+  // 🎲 Chess960：最初の局面（対局データに startFen があればそこから、なければふつうの最初の局面）
+  function kcStartFen(m) { return (m && m.startFen) ? m.startFen : undefined; }
+  // 🎲 Chess960 の最初の局面をランダムに作る（ビショップは別の色・キングはルークの間）。キャスリングはルークの列の文字で書く
+  function kcRandom960Fen() {
+    const row = new Array(8).fill(null);
+    const free = () => row.map((x, i) => x ? -1 : i).filter(i => i >= 0);
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    row[pick([0, 2, 4, 6])] = 'b';
+    row[pick([1, 3, 5, 7])] = 'b';
+    row[pick(free())] = 'q';
+    row[pick(free())] = 'n';
+    row[pick(free())] = 'n';
+    const rest = free(); // 残り3マス：ルーク・キング・ルーク
+    row[rest[0]] = 'r'; row[rest[1]] = 'k'; row[rest[2]] = 'r';
+    const back = row.join('');
+    const fl = 'abcdefgh';
+    const cast = fl[rest[2]].toUpperCase() + fl[rest[0]].toUpperCase() + fl[rest[2]] + fl[rest[0]];
+    return back + '/pppppppp/8/8/8/8/PPPPPPPP/' + back.toUpperCase() + ' w ' + cast + ' - 0 1';
+  }
   // ⚡ スリーチェック：その色がかけたチェックの回数（棋譜の「+」「#」を数える）
   function kcCheckCount(moves, color) { return (moves || []).filter(x => x && x.color === color && /[+#]/.test(x.san || '')).length; }
   // ⚡ スリーチェックの回数を、時計の下に●○でわかりやすく出す
@@ -3568,18 +3587,33 @@ applyBoardTheme();
       threeLabel.htmlFor = threeCheckbox.id;
       threeLabel.textContent = LANG === 'ja' ? '⚡ スリーチェック（3回チェックしたら勝ち・ノーレート）' : '⚡ Three-check (give 3 checks to win · unrated)';
       threeLabel.style.cursor = 'pointer';
+      // 🎲 Chess960（ノーレートだけ）
+      const c960Row = document.createElement('div');
+      c960Row.style.cssText = 'font-size:0.75rem;margin-top:4px;display:flex;align-items:center;gap:6px;';
+      const c960Checkbox = document.createElement('input');
+      c960Checkbox.type = 'checkbox';
+      c960Checkbox.id = 'c960Toggle_' + friendUid;
+      const c960Label = document.createElement('label');
+      c960Label.htmlFor = c960Checkbox.id;
+      c960Label.textContent = LANG === 'ja' ? '🎲 Chess960（最初の駒の並びがランダム・ノーレート）' : '🎲 Chess960 (random starting position · unrated)';
+      c960Label.style.cursor = 'pointer';
+      c960Row.appendChild(c960Checkbox);
+      c960Row.appendChild(c960Label);
       const kcVarSync = (src) => {
-        if (src === kothCheckbox && kothCheckbox.checked) threeCheckbox.checked = false;
-        if (src === threeCheckbox && threeCheckbox.checked) kothCheckbox.checked = false;
-        const anyVar = kothCheckbox.checked || threeCheckbox.checked;
+        if (src === kothCheckbox && kothCheckbox.checked) { threeCheckbox.checked = false; c960Checkbox.checked = false; }
+        if (src === threeCheckbox && threeCheckbox.checked) { kothCheckbox.checked = false; c960Checkbox.checked = false; }
+        if (src === c960Checkbox && c960Checkbox.checked) { kothCheckbox.checked = false; threeCheckbox.checked = false; }
+        const anyVar = kothCheckbox.checked || threeCheckbox.checked || c960Checkbox.checked;
         if (anyVar) ratedCheckbox.checked = false;
         ratedCheckbox.disabled = anyVar;
       };
       kothCheckbox.onchange = () => kcVarSync(kothCheckbox);
       threeCheckbox.onchange = () => kcVarSync(threeCheckbox);
+      c960Checkbox.onchange = () => kcVarSync(c960Checkbox);
       threeRow.appendChild(threeCheckbox);
       threeRow.appendChild(threeLabel);
       tcPanel.appendChild(threeRow);
+      tcPanel.appendChild(c960Row);
 
       const fixedRowLabel = document.createElement('div');
       fixedRowLabel.style.cssText = 'font-size:0.75rem;color:var(--text-muted);margin-top:4px;';
@@ -3608,8 +3642,8 @@ applyBoardTheme();
           await set(ref(db, 'matchInvites/' + friendUid + '/' + user.uid), {
             username: myName, sentAt: Date.now(), timeControl: opt.key, fixed: fixed,
             corrDays: opt.key === 'correspondence' ? (opt.days || 3) : null,
-            rated: (kothCheckbox.checked || threeCheckbox.checked) ? false : ratedCheckbox.checked,
-            variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : null)
+            rated: (kothCheckbox.checked || threeCheckbox.checked || c960Checkbox.checked) ? false : ratedCheckbox.checked,
+            variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : (c960Checkbox.checked ? 'c960' : null))
           });
         } catch (err) {
           // 送れなかったときは、だまらずに理由を出す
@@ -4099,12 +4133,14 @@ await set(ref(db, 'matches/' + matchId), {
     const corrDays = isCorrespondence ? kcCorrDays(info) : null;
     const baseMs = isCorrespondence ? corrDays * KC_DAY_MS : TC_MS[timeControl].base;
     const incMs = info.fixed ? 0 : TC_MS[timeControl].inc;
+    const startFen960 = info.variant === 'c960' ? kcRandom960Fen() : null;
     await set(ref(db, 'matches/' + matchId), {
       white: iAmWhite ? user.uid : fromUid,
       black: iAmWhite ? fromUid : user.uid,
       whiteName: iAmWhite ? myName : info.username,
       blackName: iAmWhite ? info.username : myName,
-      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      fen: startFen960 || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      startFen: startFen960,
       turn: 'w',
       status: isCorrespondence ? 'active' : 'waiting',
       timeControl: timeControl,
@@ -4195,7 +4231,7 @@ await set(ref(db, 'matches/' + matchId), {
       const row = document.createElement('div');
       row.className = 'list-item';
       const label = document.createElement('span');
-      label.textContent = info.username + (info.variant === 'koth' ? ' 👑' : info.variant === '3check' ? ' ⚡' : '') + (info.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '');
+      label.textContent = info.username + (info.variant === 'koth' ? ' 👑' : info.variant === '3check' ? ' ⚡' : info.variant === 'c960' ? ' 🎲' : '') + (info.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '');
       const btnGroup = document.createElement('span');
 
       const acceptBtn = document.createElement('button');
@@ -4535,7 +4571,7 @@ await set(ref(db, 'matches/' + matchId), {
       myColor = (m.white === user.uid) ? 'w' : 'b';
       try { gameChess = new Chess(m.fen); } catch (e) {
         // 局面の情報がこわれていたら、指した手から作り直す
-        gameChess = new Chess();
+        gameChess = new Chess(kcStartFen(m));
         for (const mv of (m.moves || [])) { try { gameChess.move(mv.san); } catch (e2) {} }
       }
       kcMarkMatchDevice(matchId, m, myColor);
@@ -4863,6 +4899,7 @@ const PIECE_IMG = {
     ];
     if (m.variant === 'koth') tags.push(['Variant', 'King of the Hill']);
     if (m.variant === '3check') tags.push(['Variant', 'Three-check']);
+    if (m.variant === 'c960') { tags.push(['Variant', 'Chess960']); if (m.startFen) { tags.push(['SetUp', '1']); tags.push(['FEN', m.startFen]); } }
     let body = '';
     moves.forEach((san, i) => { body += (i % 2 === 0 ? ((i / 2 + 1) + '. ') : '') + san + ' '; });
     return tags.map(([k, v]) => '[' + k + ' "' + String(v).replace(/"/g, "'") + '"]').join('\n') + '\n\n' + (body + result).trim() + '\n';
@@ -5215,7 +5252,7 @@ const PIECE_IMG = {
       ['tcStats/' + tc]: newTcEntry
     });
 
-    const openingName = detectOpening(m.moves);
+    const openingName = m.startFen ? null : detectOpening(m.moves);
     if (openingName) {
       const privSnap = await get(ref(db, 'privateStats/' + user.uid + '/openings/' + openingName));
       await set(ref(db, 'privateStats/' + user.uid + '/openings/' + openingName), (privSnap.val() || 0) + 1);
@@ -5309,7 +5346,7 @@ const PIECE_IMG = {
 
   // 対局の手順をはじめから並べ直して、分析盤を作る（対局の前の手まで戻れるように）
   function kcBuildAnalysisChess() {
-    const c = new Chess();
+    const c = new Chess(kcStartFen(latestMatchData));
     const moves = (latestMatchData && latestMatchData.moves) || [];
     let ok = true;
     for (const mv of moves) { if (!c.move(mv.san)) { ok = false; break; } }
@@ -5632,7 +5669,7 @@ const PIECE_IMG = {
     const moves = latestMatchData.moves || [];
     historyIndex = Math.max(0, Math.min(historyIndex, moves.length));
 
-    const replay = new Chess();
+    const replay = new Chess(kcStartFen(latestMatchData));
     for (let i = 0; i < historyIndex; i++) {
       replay.move(moves[i].san);
     }
@@ -5797,6 +5834,7 @@ const PIECE_IMG = {
     return sfWorker;
   }
 
+  let sfMode960 = false;
   function stockfishEval(fen, movetimeMs) {
     return new Promise((resolve) => {
       const worker = getStockfishWorker();
@@ -5808,6 +5846,9 @@ const PIECE_IMG = {
         resolve(result);
       };
       sfQueue.push(wrappedResolve);
+      // 🎲 Chess960 の局面（キャスリングがルークの列の文字）なら、Stockfish も Chess960 のルールで考える
+      const is960 = /^[A-Ha-h]+$/.test(String(fen).split(' ')[2] || '');
+      if (is960 !== sfMode960) { sfMode960 = is960; worker.postMessage('setoption name UCI_Chess960 value ' + (is960 ? 'true' : 'false')); }
       worker.postMessage('position fen ' + fen);
       worker.postMessage('go movetime ' + (movetimeMs || 250));
       // 安全策:規定時間内に応答がなければ、詰まらせずに諦めて先に進む
@@ -5843,7 +5884,7 @@ const PIECE_IMG = {
 
   async function generateDetailedReport(m, onProgress) {
     const moves = m.moves || [];
-    const replay = new Chess();
+    const replay = new Chess(kcStartFen(m));
     const report = [];
     for (let i = 0; i < moves.length; i++) {
       const mv = moves[i];
@@ -6701,7 +6742,7 @@ const PIECE_IMG = {
 
   async function rvAnalyze(m, onProgress, token) {
     const moves = m.moves || [];
-    const replay = new Chess();
+    const replay = new Chess(kcStartFen(m));
     const evals = [];
     const books = [];
     const sans = [];
@@ -6711,7 +6752,7 @@ const PIECE_IMG = {
     try { OPENING_TABLE.forEach(e => bookLines.push(e.san)); } catch (e) {}
     try { BEGINNER_OPENINGS.forEach(e => bookLines.push(e.moves)); } catch (e) {}
     const onBook = (seq) => bookLines.some(line => line.length >= seq.length && seq.every((s, k) => line[k] === s));
-    let inBook = true;
+    let inBook = !m.startFen; // Chess960 には定跡（オープニング名）はない
     const evalHere = async () => {
       if (replay.in_checkmate()) {
         return { cp: replay.turn() === 'w' ? -100000 : 100000, mate: 0, uci: null, over: true };
@@ -6743,7 +6784,7 @@ const PIECE_IMG = {
   function rvBuild(m, data) {
     const moves = m.moves || [];
     const { evals, books } = data;
-    const replay = new Chess();
+    const replay = new Chess(kcStartFen(m));
     const items = [];
     for (let i = 0; i < evals.length - 1; i++) {
       const before = evals[i], after = evals[i + 1];
@@ -6793,7 +6834,7 @@ const PIECE_IMG = {
         best, bestSan: null, hadMate, mateIn: hadMate ? Math.abs(before.mate) : null, allowsMate, opening: books[i] });
     }
     // 最善手の表記(SAN)は「指す前の局面」から作る
-    const r2 = new Chess();
+    const r2 = new Chess(kcStartFen(m));
     items.forEach((it, idx) => {
       it.fenBefore = r2.fen();
       if (it.best && it.cls !== 'best' && it.cls !== 'book') it.bestSan = uciToSan(r2.fen(), it.best);
@@ -7551,7 +7592,7 @@ const PIECE_IMG = {
     const body = document.getElementById('rvBody');
     body.innerHTML = '';
     rvHeader(body);
-    const replay = new Chess();
+    const replay = new Chess(kcStartFen(m));
     for (let i = 0; i < st.ply; i++) replay.move(m.moves[i].san);
     const it = st.ply > 0 ? res.items[st.ply - 1] : null;
     // 並び：グラフ → 盤 → 前へ・次へ → 見直しポイント → ジーンの解説
@@ -7909,12 +7950,14 @@ const PIECE_IMG = {
             const tc = RM_TC_MS[m.timeControl] ? m.timeControl : 'rapid';
             const isCorr = tc === 'correspondence';
             const baseMs = isCorr ? kcCorrDays(m) * KC_DAY_MS : RM_TC_MS[tc].base;
+            const rmFen960 = m.variant === 'c960' ? kcRandom960Fen() : null;
             await set(ref(db, 'matches/' + newMatchId), {
               white: myColorNew === 'w' ? myUid : oppUid,
               black: myColorNew === 'w' ? oppUid : myUid,
               whiteName: myColorNew === 'w' ? myName : oppName,
               blackName: myColorNew === 'w' ? oppName : myName,
-              fen: new Chess().fen(),
+              fen: rmFen960 || new Chess().fen(),
+              startFen: rmFen960,
               turn: 'w',
               status: isCorr ? 'active' : 'waiting',
               timeControl: tc,
@@ -8056,6 +8099,7 @@ const PIECE_IMG = {
       kcRenderRematch(m, user, matchId, statusEl);
     } else {
       statusEl.textContent = (m.variant === 'koth' ? (LANG === 'ja' ? '👑 King of the Hill（キングを中央の4マスへ）| ' : '👑 King of the Hill (get your king to the center) | ') : '')
+        + (m.variant === 'c960' ? (LANG === 'ja' ? '🎲 Chess960（キャスリングはキングを自分のルークへ）| ' : '🎲 Chess960 (to castle, move your king onto your rook) | ') : '')
         + (m.variant === '3check' ? kcThreeLabel(kcCheckCount(m.moves, myColor), kcCheckCount(m.moves, myColor === 'w' ? 'b' : 'w'), { ja: '相手', en: 'opponent' }) : '')
         + (LANG === 'ja' ? '対戦相手: ' : 'Opponent: ') + oppName
         + (m.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '') + ' | ' +
@@ -8239,11 +8283,11 @@ const PIECE_IMG = {
       if (pmv) { displayChess = preview; displayLastMove = null; kcIsPreview = true; } else { kcPendingMove = null; if (confirmBar) confirmBar.style.display = 'none'; }
     }
     if (viewingHistory) {
-      displayChess = new Chess();
+      displayChess = new Chess(kcStartFen(m));
       for (let i = 0; i < boardPly; i++) displayChess.move(m.moves[i].san);
       displayLastMove = null;
       if (boardPly > 0) {
-        const replayCheck = new Chess();
+        const replayCheck = new Chess(kcStartFen(m));
         for (let i = 0; i < boardPly - 1; i++) replayCheck.move(m.moves[i].san);
         const mv = replayCheck.move(m.moves[boardPly - 1].san);
         displayLastMove = mv ? { from: mv.from, to: mv.to } : null;
@@ -8431,7 +8475,7 @@ const PIECE_IMG = {
     const moves = m.moves || [];
     const n = kcTakebackCount(moves, m.takebackRequestBy);
     if (n === 0) { await update(ref(db, 'matches/' + matchId), { takebackRequestBy: null }); return; }
-    const replay = new Chess();
+    const replay = new Chess(kcStartFen(m));
     let newLastMove = null;
     for (let i = 0; i < moves.length - n; i++) {
       const verboseMove = replay.move(moves[i].san);
@@ -8592,7 +8636,8 @@ const PIECE_IMG = {
     } else {
       // 自分の別の駒をタップしたら、選び直し
       const tapped = gameChess.get(sq);
-      if (tapped && tapped.color === myColor && sq !== selectedSquare) {
+      const castleHere = !!(tapped && tapped.color === myColor && gameChess.moves({ square: selectedSquare, verbose: true }).some(x => x.to === sq));
+      if (tapped && tapped.color === myColor && sq !== selectedSquare && !castleHere) {
         selectedSquare = sq;
         renderMiniBoard(m, user, matchId);
         return;
@@ -8651,7 +8696,9 @@ const PIECE_IMG = {
     else if (pc.type === 'k') {
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) add(f + a, r + b);
       const home = pc.color === 'w' ? 0 : 7;
-      if (r === home && f === 4) { add(6, home); add(2, home); }
+      if (latestMatchData && latestMatchData.variant === 'c960') {
+        if (r === home) for (let ff = 0; ff < 8; ff++) { const q = vb['abcdefgh'[ff] + (home + 1)]; if (q && q.type === 'r' && q.color === pc.color) add(ff, home); }
+      } else if (r === home && f === 4) { add(6, home); add(2, home); }
     } else if (pc.type === 'p') {
       const dir = pc.color === 'w' ? 1 : -1, start = pc.color === 'w' ? 1 : 6;
       add(f, r + dir); if (r === start) add(f, r + 2 * dir);
@@ -8731,7 +8778,7 @@ const PIECE_IMG = {
   function kcMatchBoardOver(m) {
     try {
       if (gameChess && latestMatchData === m) return gameChess.game_over();
-      const c = new Chess();
+      const c = new Chess(kcStartFen(m));
       for (const mv of (m.moves || [])) c.move(mv.san);
       return c.game_over();
     } catch (e) { return false; }

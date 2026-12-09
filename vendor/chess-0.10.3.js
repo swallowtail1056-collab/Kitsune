@@ -158,6 +158,14 @@ var Chess = function(fen) {
     ]
   }
 
+  /* KitsuneChess: Chess960 support. When the FEN castling field uses rook
+   * file letters (Shredder-FEN, e.g. "HAha"), castling follows Chess960 rules:
+   * the king ends on g/c, the rook on f/d, and the move is entered as
+   * "king takes own rook" (to = the rook's square). Standard games are unchanged. */
+  var c960 = false
+  var C960R = { w: { k: -1, q: -1 }, b: { k: -1, q: -1 } }
+  var STD_ROOKS = ROOKS
+
   var board = new Array(128)
   var kings = { w: EMPTY, b: EMPTY }
   var turn = WHITE
@@ -229,16 +237,37 @@ var Chess = function(fen) {
 
     turn = tokens[1]
 
-    if (tokens[2].indexOf('K') > -1) {
+    c960 = false
+    ROOKS = STD_ROOKS
+    C960R = { w: { k: -1, q: -1 }, b: { k: -1, q: -1 } }
+    if (/[A-Ha-h]/.test(tokens[2])) {
+      c960 = true
+      for (var ci = 0; ci < tokens[2].length; ci++) {
+        var ch = tokens[2].charAt(ci)
+        var col = ch < 'a' ? WHITE : BLACK
+        var fileIdx = 'abcdefgh'.indexOf(ch.toLowerCase())
+        if (fileIdx < 0 || kings[col] === EMPTY) continue
+        var rsq = (col === WHITE ? 112 : 0) + fileIdx
+        if (!board[rsq] || board[rsq].type !== ROOK || board[rsq].color !== col) continue
+        if (fileIdx > file(kings[col])) { C960R[col].k = rsq; castling[col] |= BITS.KSIDE_CASTLE }
+        else { C960R[col].q = rsq; castling[col] |= BITS.QSIDE_CASTLE }
+      }
+      ROOKS = {
+        w: [{ square: C960R.w.q, flag: BITS.QSIDE_CASTLE }, { square: C960R.w.k, flag: BITS.KSIDE_CASTLE }],
+        b: [{ square: C960R.b.q, flag: BITS.QSIDE_CASTLE }, { square: C960R.b.k, flag: BITS.KSIDE_CASTLE }]
+      }
+    }
+
+    if (!c960 && tokens[2].indexOf('K') > -1) {
       castling.w |= BITS.KSIDE_CASTLE
     }
-    if (tokens[2].indexOf('Q') > -1) {
+    if (!c960 && tokens[2].indexOf('Q') > -1) {
       castling.w |= BITS.QSIDE_CASTLE
     }
-    if (tokens[2].indexOf('k') > -1) {
+    if (!c960 && tokens[2].indexOf('k') > -1) {
       castling.b |= BITS.KSIDE_CASTLE
     }
-    if (tokens[2].indexOf('q') > -1) {
+    if (!c960 && tokens[2].indexOf('q') > -1) {
       castling.b |= BITS.QSIDE_CASTLE
     }
 
@@ -294,7 +323,7 @@ var Chess = function(fen) {
     }
 
     /* 5th criterion: 3th field is a valid castle-string? */
-    if (!/^(KQ?k?q?|Qk?q?|kq?|q|-)$/.test(tokens[2])) {
+    if (!/^(KQ?k?q?|Qk?q?|kq?|q|-|[A-Ha-h]{1,4})$/.test(tokens[2])) {
       return { valid: false, error_number: 5, error: errors[5] }
     }
 
@@ -379,17 +408,17 @@ var Chess = function(fen) {
     }
 
     var cflags = ''
-    if (castling[WHITE] & BITS.KSIDE_CASTLE) {
-      cflags += 'K'
-    }
-    if (castling[WHITE] & BITS.QSIDE_CASTLE) {
-      cflags += 'Q'
-    }
-    if (castling[BLACK] & BITS.KSIDE_CASTLE) {
-      cflags += 'k'
-    }
-    if (castling[BLACK] & BITS.QSIDE_CASTLE) {
-      cflags += 'q'
+    if (c960) {
+      var fl = function (sq) { return 'abcdefgh'.charAt(file(sq)) }
+      if (castling[WHITE] & BITS.KSIDE_CASTLE) cflags += fl(C960R.w.k).toUpperCase()
+      if (castling[WHITE] & BITS.QSIDE_CASTLE) cflags += fl(C960R.w.q).toUpperCase()
+      if (castling[BLACK] & BITS.KSIDE_CASTLE) cflags += fl(C960R.b.k)
+      if (castling[BLACK] & BITS.QSIDE_CASTLE) cflags += fl(C960R.b.q)
+    } else {
+      if (castling[WHITE] & BITS.KSIDE_CASTLE) cflags += 'K'
+      if (castling[WHITE] & BITS.QSIDE_CASTLE) cflags += 'Q'
+      if (castling[BLACK] & BITS.KSIDE_CASTLE) cflags += 'k'
+      if (castling[BLACK] & BITS.QSIDE_CASTLE) cflags += 'q'
     }
 
     /* do we have an empty castling flag? */
@@ -606,7 +635,34 @@ var Chess = function(fen) {
     /* check for castling if: a) we're generating all moves, or b) we're doing
      * single square move generation on the king's square
      */
-    if (!single_square || last_sq === kings[us]) {
+    if (c960 && (!single_square || last_sq === kings[us])) {
+      var kf = kings[us], base = us === WHITE ? 112 : 0
+      var sides = [[BITS.KSIDE_CASTLE, 'k', 6, 5], [BITS.QSIDE_CASTLE, 'q', 2, 3]]
+      for (var si = 0; si < 2; si++) {
+        var sd = sides[si]
+        if (!(castling[us] & sd[0])) continue
+        var rf = C960R[us][sd[1]]
+        if (rf < 0 || !board[rf] || board[rf].type !== ROOK || board[rf].color !== us) continue
+        var kt = base + sd[2], rt = base + sd[3]
+        var lo = Math.min(kf, kt, rf, rt), hi = Math.max(kf, kt, rf, rt)
+        var ok = true
+        for (var sq2 = lo; sq2 <= hi; sq2++) {
+          if (sq2 !== kf && sq2 !== rf && board[sq2] != null) { ok = false; break }
+        }
+        if (ok) {
+          var klo = Math.min(kf, kt), khi = Math.max(kf, kt)
+          for (var sq3 = klo; sq3 <= khi; sq3++) {
+            if (attacked(them, sq3)) { ok = false; break }
+          }
+        }
+        if (ok) {
+          var cm = build_move(board, kf, rf, sd[0])
+          delete cm.captured
+          cm.c960 = { rf: rf, kt: kt, rt: rt }
+          moves.push(cm)
+        }
+      }
+    } else if (!single_square || last_sq === kings[us]) {
       /* king-side castling */
       if (castling[us] & BITS.KSIDE_CASTLE) {
         var castling_from = kings[us]
@@ -883,6 +939,21 @@ var Chess = function(fen) {
     var them = swap_color(us)
     push(move)
 
+    if (move.c960) {
+      var kp = board[move.from], rp = board[move.c960.rf]
+      board[move.from] = null
+      board[move.c960.rf] = null
+      board[move.c960.kt] = kp
+      board[move.c960.rt] = rp
+      kings[us] = move.c960.kt
+      castling[us] = 0
+      ep_square = EMPTY
+      half_moves++
+      if (turn === BLACK) move_number++
+      turn = swap_color(turn)
+      return
+    }
+
     board[move.to] = board[move.from]
     board[move.from] = null
 
@@ -989,6 +1060,15 @@ var Chess = function(fen) {
 
     var us = turn
     var them = swap_color(turn)
+
+    if (move.c960) {
+      var kp2 = board[move.c960.kt], rp2 = board[move.c960.rt]
+      board[move.c960.kt] = null
+      board[move.c960.rt] = null
+      board[move.from] = kp2
+      board[move.c960.rf] = rp2
+      return move
+    }
 
     board[move.from] = board[move.to]
     board[move.from].type = move.piece // to undo any promotions
