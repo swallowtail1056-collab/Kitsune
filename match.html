@@ -551,6 +551,26 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 </details>
 
 
+<!-- 📱 Google Play のアプリ「きつねチェス」へのリンク（アプリの中・iPhone では出さない） -->
+<div id="kcPlayLink2" style="display:none;text-align:center;margin:14px 0 10px;">
+  <p style="margin:0 0 4px;font-size:0.9rem;font-weight:700;" data-ja="📱 アプリ版「きつねチェス」もあります" data-en="📱 Get the KitsuneChess app">📱 アプリ版「きつねチェス」もあります</p>
+  <a href="https://play.google.com/store/apps/details?id=com.kitsunechess.chess" target="_blank" rel="noopener" style="display:inline-block;"><img id="kcPlayLink2Img" src="https://play.google.com/intl/ja/badges/static/images/badges/ja_badge_web_generic.png" alt="Google Play で手に入れよう" style="height:56px;width:auto;display:block;"></a>
+</div>
+<script>
+(function () {
+  try {
+    var ua = navigator.userAgent || '';
+    var isApp = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true || (document.referrer || '').indexOf('android-app://') === 0 || ua.indexOf('KitsuneChessApp') >= 0 || !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    try { if (sessionStorage.getItem('kcIsApp') === '1') isApp = true; } catch (e) {}
+    var isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isApp || isIOS) return;
+    var en = false; try { en = localStorage.getItem('selectedLang') !== 'ja'; } catch (e) {}
+    if (en) { var im = document.getElementById('kcPlayLink2Img'); im.src = 'https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png'; im.alt = 'Get it on Google Play'; }
+    document.getElementById('kcPlayLink2').style.display = 'block';
+  } catch (e) {}
+})();
+</script>
+
 <button id="loginBtn" data-ja="Googleでログイン" data-en="Sign in with Google">Googleでログイン</button>
 <div id="guestLoginRow" style="margin-top:14px;"><button id="guestLoginBtn" data-ja="🦊 ゲストとして始める" data-en="🦊 Continue as Guest">🦊 ゲストとして始める</button>
 <p style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;" data-ja="ゲストログインはメールアドレスなどの入力は不要です。ただしこの端末・ブラウザだけで使えるアカウントになるため、機種変更やブラウザのデータ削除でアカウントが失われる点にご注意ください。" data-en="Guest login requires no email or personal info. Note that this account is tied to this device/browser only — clearing browser data or switching devices will lose access to it.">ゲストログインはメールアドレスなどの入力は不要です。ただしこの端末・ブラウザだけで使えるアカウントになるため、機種変更やブラウザのデータ削除でアカウントが失われる点にご注意ください。</p></div>
