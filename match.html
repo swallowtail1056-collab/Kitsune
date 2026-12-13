@@ -7690,10 +7690,17 @@ const PIECE_IMG = {
     String(text || '').replace(/[\[［]\s*(\w+)\s+["“”＂]([^"“”＂]*)["“”＂]\s*[\]］]/g, (all, k, v) => { tags[k.charAt(0).toUpperCase() + k.slice(1).toLowerCase()] = v.trim(); return ''; });
     const clean = (v) => (v && v !== '?' && !/^\?+$/.test(v)) ? v : '';
     tags.White = clean(tags.White); tags.Black = clean(tags.Black);
-    let prefix = null;
+    let prefix = null, startFen = null;
     if (tags.Fen || tags.Setup === '1') {
       prefix = tags.Fen ? kcFindOpeningPrefix(tags.Fen) : null;
-      if (!prefix) return { error: 'fen' };
+      if (!prefix) {
+        // 🎲 Chess960 や途中の局面から始まる棋譜は、その局面から読む
+        if (!tags.Fen) return { error: 'fen' };
+        startFen = kcImportFen(tags.Fen, /960|fischer/i.test(tags.Variant || ''));
+        let ok = false;
+        try { ok = !!startFen && new Chess().load(startFen); } catch (e) { ok = false; }
+        if (!ok) return { error: 'fen' };
+      }
     }
     let body = String(text || '').replace(/[\[［][^\]］]*[\]］]/g, ' ');
     body = body.replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
@@ -7702,7 +7709,7 @@ const PIECE_IMG = {
     body = body.replace(/\b0-0-0\b/g, 'O-O-O').replace(/\b0-0\b/g, 'O-O'); // 数字のゼロで書かれたキャスリング
     body = body.replace(/\$\d+/g, ' ').replace(/\d+\s*\.(\.\.)?/g, ' ').replace(/(1-0|0-1|1\/2-1\/2|½-½|\*)/g, ' ');
     const tokens = body.split(/\s+/).map(s => s.replace(/[!?]+$/, '').replace(/^\.+/, '')).filter(Boolean);
-    const c = new Chess();
+    const c = startFen ? new Chess(startFen) : new Chess();
     const moves = [];
     for (const p0 of (prefix || [])) { const mv0 = c.move(p0); moves.push({ san: mv0.san, color: mv0.color }); }
     for (let i = 0; i < tokens.length; i++) {
@@ -7713,7 +7720,35 @@ const PIECE_IMG = {
       if (moves.length > 400) break;
     }
     if (!moves.length) return { error: 'empty' };
-    return { moves, whiteName: tags.White || '', blackName: tags.Black || '', fen: c.fen() };
+    return { moves, whiteName: tags.White || '', blackName: tags.Black || '', fen: c.fen(), startFen: startFen || null, c960: !!(startFen && /^[A-Ha-h]+$/.test(startFen.split(' ')[2] || '')) };
+  }
+  // PGN の FEN を読める形にする。Chess960 の「KQkq」は、ルークの列の文字（例: HAha）に書きかえる
+  function kcImportFen(fen, is960) {
+    const f = String(fen || '').trim().replace(/\s+/g, ' ').split(' ');
+    if (f.length < 4) return null;
+    while (f.length < 6) f.push(f.length === 4 ? '0' : '1');
+    const rows = f[0].split('/');
+    if (rows.length !== 8) return null;
+    const rank = (r) => { const out = []; for (const ch of r) { if (/\d/.test(ch)) for (let k = 0; k < +ch; k++) out.push(''); else out.push(ch); } return out; };
+    const r1 = rank(rows[7]), r8 = rank(rows[0]);
+    const files = 'abcdefgh';
+    const std = r1[4] === 'K' && r8[4] === 'k';
+    const cast = f[2];
+    if (cast !== '-' && /^[KQkq]+$/.test(cast) && (is960 || !std || (/K/.test(cast) && r1[7] !== 'R') || (/Q/.test(cast) && r1[0] !== 'R') || (/k/.test(cast) && r8[7] !== 'r') || (/q/.test(cast) && r8[0] !== 'r'))) {
+      let out = '';
+      for (const ch of cast) {
+        const white = ch === 'K' || ch === 'Q';
+        const row = white ? r1 : r8, rook = white ? 'R' : 'r', king = white ? 'K' : 'k';
+        const kf = row.indexOf(king);
+        if (kf < 0) continue;
+        let rf = -1;
+        if (ch.toLowerCase() === 'k') { for (let i = 7; i > kf; i--) if (row[i] === rook) { rf = i; break; } }
+        else { for (let i = 0; i < kf; i++) if (row[i] === rook) { rf = i; break; } }
+        if (rf >= 0) out += white ? files[rf].toUpperCase() : files[rf];
+      }
+      f[2] = out || '-';
+    }
+    return f.join(' ');
   }
   function kcOpenPgnImport() {
     const T = (ja, en) => (LANG === 'ja' ? ja : en);
@@ -7838,13 +7873,14 @@ const PIECE_IMG = {
         if (!r.blackName) r.blackName = bIn.value.trim();
       }
       if (r.error) {
-        msg.textContent = r.error === 'fen' ? T('途中の局面から始まる棋譜は、まだ読み取れません。', 'Games that start from a custom position are not supported yet.')
+        msg.textContent = r.error === 'fen' ? T('棋譜の最初の局面（FEN）が読み取れませんでした。', 'Could not read the starting position (FEN) of this game.')
           : r.error === 'empty' ? T('棋譜が見つかりませんでした。貼り付けた内容を確かめてね。', 'No moves found. Please check what you pasted.')
           : T(r.at + '手目の「' + r.token + '」が読み取れませんでした。', 'Could not read "' + r.token + '" at move ' + r.at + '.');
         return;
       }
       const m = { moves: r.moves, whiteName: r.whiteName, blackName: r.blackName, fen: r.fen, status: 'imported' };
-      let h = 0; const s = r.moves.map(x => x.san).join(' ');
+      if (r.startFen) { m.startFen = r.startFen; if (r.c960) m.variant = 'c960'; }
+      let h = 0; const s = (r.startFen ? r.startFen + ' ' : '') + r.moves.map(x => x.san).join(' ');
       for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
       // 前に「自分」として選んだ名前が白か黒にあれば、その側で見る。なければ白から
       let me = ''; try { me = (localStorage.getItem('kcPgnMe') || '').toLowerCase(); } catch (e) {}
