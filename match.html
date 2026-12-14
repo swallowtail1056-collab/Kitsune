@@ -8887,9 +8887,13 @@ const PIECE_IMG = {
         const myTimeKey = myColor === 'w' ? 'whiteTime' : 'blackTime';
         const remainingAfterMove = (m[myTimeKey] || 0) - elapsed;
         if (remainingAfterMove <= 0) {
-          await set(ref(db, 'matches/' + matchId), {
-            ...m, [myTimeKey]: 0, status: 'timeout', winner: myColor === 'w' ? 'b' : 'w'
-          });
+          const plies0 = (m.moves || []).length, me0 = myColor;
+          try {
+            await runTransaction(ref(db, 'matches/' + matchId), (cur) => {
+              if (!cur || cur.status !== 'active' || cur.turn !== me0 || (cur.moves || []).length !== plies0) return;
+              return { ...cur, [myTimeKey]: 0, status: 'timeout', winner: me0 === 'w' ? 'b' : 'w' };
+            });
+          } catch (e) { console.warn('timeout tx', e); }
           return;
         }
         const CORRESPONDENCE_PER_MOVE_MS = kcCorrDays(m) * KC_DAY_MS;
@@ -8915,18 +8919,30 @@ const PIECE_IMG = {
           if (m.variant === 'koth' && kcKothWinMove(condReply)) extra = { ...extra, status: 'resigned', winner: oppColorC, kothWin: true };
           if (m.variant === '3check' && !gameChess.in_checkmate() && kcCheckCount(finalHistory, oppColorC) >= 3) extra = { ...extra, status: 'resigned', winner: oppColorC, threeWin: true };
         }
+        const basePlies = (m.moves || []).length, me1 = myColor;
+        const patch = {
+          fen: gameChess.fen(), turn: gameChess.turn(),
+          [myTimeKey]: newTime, turnStartedAt: kcNow(),
+          lastMove: { from: move.from, to: move.to },
+          moves: finalHistory,
+          drawOfferBy: null, takebackRequestBy: null,
+          cond: null, // 予約は1手ごと：使っても使わなくても、ここで消す
+          ...(kothWon ? { status: 'resigned', winner: me1, kothWin: true } : {}),
+          ...(threeWon ? { status: 'resigned', winner: me1, threeWin: true } : {}),
+          ...extra
+        };
         try {
-          await set(ref(db, 'matches/' + matchId), {
-            ...m, fen: gameChess.fen(), turn: gameChess.turn(),
-            [myTimeKey]: newTime, turnStartedAt: kcNow(),
-            lastMove: { from: move.from, to: move.to },
-            moves: finalHistory,
-            drawOfferBy: null, takebackRequestBy: null,
-            cond: null, // 予約は1手ごと：使っても使わなくても、ここで消す
-            ...(kothWon ? { status: 'resigned', winner: myColor, kothWin: true } : {}),
-            ...(threeWon ? { status: 'resigned', winner: myColor, threeWin: true } : {}),
-            ...extra
+          // 送る直前のサーバーの対局が、自分が見ていた局面と同じときだけ書く（通信が不安定なとき、古い手で相手の新しい手を上書きしないため）
+          const tx = await runTransaction(ref(db, 'matches/' + matchId), (cur) => {
+            if (!cur) return cur;
+            if (cur.status !== 'active' || cur.turn !== me1 || (cur.moves || []).length !== basePlies) return; // 状態が変わっていたら書かない
+            return { ...cur, ...patch };
           });
+          if (!tx.committed) {
+            try { if (condReply) gameChess.undo(); gameChess.undo(); } catch (e) {}
+            if (latestMatchData) renderMiniBoard(latestMatchData, user, matchId);
+            return;
+          }
         } catch (err) {
           // 手を送れなかったときは、盤をもとに戻して知らせる（だまって相手に届かない、をなくす）
           try { if (condReply) gameChess.undo(); gameChess.undo(); } catch (e) {}
@@ -9078,9 +9094,14 @@ function startClockTicker(user) {
     }
     // 相手の手番の時間切れは、通信の遅れの分（1.5秒）だけ待ってから決める
     if (remaining <= (turnColor === myColor ? 0 : -1500)) {
-      await set(ref(db, 'matches/' + matchId), {
-        ...m, [timeKey]: 0, status: 'timeout', winner: turnColor === 'w' ? 'b' : 'w'
-      });
+      // 自分の画面が古いまま（通信が切れていた）だと、相手はもう指しているかもしれない。サーバーの対局が同じ状態のときだけ時間切れにする
+      const plies2 = (m.moves || []).length, ts2 = m.turnStartedAt || null;
+      try {
+        await runTransaction(ref(db, 'matches/' + matchId), (cur) => {
+          if (!cur || cur.status !== 'active' || cur.turn !== turnColor || (cur.moves || []).length !== plies2 || (cur.turnStartedAt || null) !== ts2) return;
+          return { ...cur, [timeKey]: 0, status: 'timeout', winner: turnColor === 'w' ? 'b' : 'w' };
+        });
+      } catch (e) { console.warn('timeout tx', e); }
     } else {
       updateClockDisplay(m);
     }
