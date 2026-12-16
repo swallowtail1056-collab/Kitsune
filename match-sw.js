@@ -82,8 +82,18 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of windowClients) {
         const u = new URL(client.url);
         if (u.origin === self.location.origin && (u.pathname === '/match.html' || u.pathname === '/match')) {
-          client.postMessage({ type: 'kcOpenMatch', link: link });
-          if ('focus' in client) return client.focus();
+          // 先に画面を前に出してから知らせる（iPhone では、裏で止まっているページに先に送ると届かないことがある）
+          const send = (c) => { try { (c || client).postMessage({ type: 'kcOpenMatch', link: link }); } catch (e) {} };
+          if ('focus' in client) {
+            return client.focus().then((c) => {
+              send(c);
+              // 念のため、少し待ってからもう一度送る（ページが動き出す前の知らせは、ページ側で同じ対局なら無視される）
+              return new Promise((r) => setTimeout(() => { send(c); r(); }, 800));
+            }).catch(() => {
+              if (clients.openWindow) return clients.openWindow(targetUrl);
+            });
+          }
+          send(client);
           return;
         }
       }
