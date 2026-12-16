@@ -927,6 +927,10 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
       isPromo = chessObj.moves({ square: from, verbose: true }).some(mv => mv.to === to && mv.promotion);
     } catch (e) {}
     if (!isPromo) return Promise.resolve('q');
+    return kcPromoDialog(color);
+  }
+  // 昇格する駒を選ぶ画面（プレムーブのときも使う）。キャンセルしたら null
+  function kcPromoDialog(color) {
     return new Promise((resolve) => {
       const ov = document.createElement('div');
       ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;';
@@ -8721,8 +8725,19 @@ const PIECE_IMG = {
       // 届くマスなら予約する（自分の駒がいるマスでも、取り返しの予約としてOK）
       if (kcPremoveReach(vb, selectedSquare).has(sq) && kcPremoves.length < 10) {
         const pPiece = vb[selectedSquare];
-        kcPremoves.push({ matchId, from: selectedSquare, to: sq, promo: (pPiece && pPiece.type === 'p' && (sq[1] === '8' || sq[1] === '1')) ? 'q' : undefined });
+        const fromSq = selectedSquare;
+        const isPromo = !!(pPiece && pPiece.type === 'p' && (sq[1] === '8' || sq[1] === '1'));
         selectedSquare = null;
+        if (isPromo) {
+          // プレムーブでも、昇格する駒を選べるようにする（予約するときに選ぶ）
+          kcPromoDialog(pPiece.color).then((k) => {
+            if (k && myMatchId === matchId && kcPremoves.length < 10) kcPremoves.push({ matchId, from: fromSq, to: sq, promo: k });
+            if (latestMatchData) renderMiniBoard(latestMatchData, user, matchId);
+          });
+          renderMiniBoard(m, user, matchId);
+          return;
+        }
+        kcPremoves.push({ matchId, from: fromSq, to: sq, promo: undefined });
       } else {
         selectedSquare = mine ? sq : null;
       }
