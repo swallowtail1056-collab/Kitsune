@@ -4467,7 +4467,7 @@ await set(ref(db, 'matches/' + matchId), {
       }
       const boardEl = document.createElement('div');
       boardEl.className = 'thumb-board';
-      try { renderThumbBoard(boardEl, s.fen, s.myColor === 'b'); } catch (e) { console.warn('thumb', matchId, e); }
+      try { renderThumbBoard(boardEl, s.fen, s.myColor === 'b' && s.variant !== 'rk'); } catch (e) { console.warn('thumb', matchId, e); }
       const namesEl = document.createElement('div');
       namesEl.className = 'thumb-names';
       const myNameEl = document.createElement('div');
@@ -4633,6 +4633,7 @@ await set(ref(db, 'matches/' + matchId), {
             oppName: myC === 'w' ? m.blackName : m.whiteName,
             myName: myC === 'w' ? m.whiteName : m.blackName,
             myColor: myC,
+            variant: m.variant || null,
             turn: m.turn,
             fen: m.fen,
             status: m.status,
@@ -8019,8 +8020,9 @@ const PIECE_IMG = {
     const c = files.indexOf(sq[0]);
     const r = 8 - parseInt(sq[1], 10);
     const order = [...Array(8).keys()];
-    const rowOrder = myColor === 'b' ? [...order].reverse() : order;
-    const colOrder = myColor === 'b' ? [...order].reverse() : order;
+    const flipV = myColor === 'b' && !(latestMatchData && latestMatchData.variant === 'rk'); // 🏁 レーシングキングズは黒も白と同じ向き
+    const rowOrder = flipV ? [...order].reverse() : order;
+    const colOrder = flipV ? [...order].reverse() : order;
     return { vr: rowOrder.indexOf(r), vc: colOrder.indexOf(c) };
   }
 
@@ -8505,8 +8507,9 @@ const PIECE_IMG = {
     }
     const files = ['a','b','c','d','e','f','g','h'];
     const order = [...Array(8).keys()];
-    const rowOrder = myColor === 'b' ? [...order].reverse() : order;
-    const colOrder = myColor === 'b' ? [...order].reverse() : order;
+    const flipB = myColor === 'b' && m.variant !== 'rk'; // 🏁 レーシングキングズは、両方ともゴール（8段目）が上に見える向き
+    const rowOrder = flipB ? [...order].reverse() : order;
+    const colOrder = flipB ? [...order].reverse() : order;
 
     let legalTargets = new Set();
     if (selectedSquare && !viewingHistory) {
