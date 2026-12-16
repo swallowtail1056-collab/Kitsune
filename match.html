@@ -2185,6 +2185,13 @@ applyBoardTheme();
       return pool[Math.floor(Math.random() * pool.length)];
     } catch (e) { return picked; }
   }
+  // 対局履歴の変わり種マーク（変わり種の記録があればそれ、なければ終わり方から）
+  function kcHistVariantMark(h) {
+    const v = (h && h.variant) || (h && KC_VARIANT_KEYS_H.indexOf(h.ratingType) !== -1 ? h.ratingType : null);
+    if (v) return { koth: ' 👑', '3check': ' ⚡', c960: ' 🎲', rk: ' 🏁' }[v] || '';
+    return h.endReason === 'koth' ? ' 👑' : h.endReason === 'threecheck' ? ' ⚡' : h.endReason === 'racing' ? ' 🏁' : '';
+  }
+  const KC_VARIANT_KEYS_H = ['koth', '3check', 'c960', 'rk'];
   const END_REASON_LABEL = {
     checkmate: { ja: 'チェックメイト', en: 'Checkmate' },
     resign: { ja: '相手の投了', en: 'Opponent resigned' },
@@ -2285,7 +2292,8 @@ applyBoardTheme();
     document.getElementById('avatarLightbox').style.display = 'none';
   });
 
-  const TC_LABELS = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', correspondence: (LANG === 'ja' ? '通信対局' : 'Correspondence') };
+  const TC_LABELS = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', correspondence: (LANG === 'ja' ? '通信対局' : 'Correspondence'),
+    koth: '👑 King of the Hill', '3check': (LANG === 'ja' ? '⚡ スリーチェック' : '⚡ Three-check'), c960: '🎲 Chess960', rk: (LANG === 'ja' ? '🏁 レーシングキングズ' : '🏁 Racing Kings') };
   // 通信対局の1手の日数（1・3・7日）。前からある対局は3日
   const KC_DAY_MS = 24 * 60 * 60 * 1000;
   function kcCorrDays(x) { const d = x && Number(x.corrDays); return (d === 1 || d === 3 || d === 7) ? d : 3; }
@@ -2365,7 +2373,7 @@ applyBoardTheme();
       historyHtml += '<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.08);font-size:0.85rem;">'
         + '<div style="display:flex;justify-content:space-between;">'
         + '<span>' + (h.opponentName || '?') + '<span style="color:#888;"> (' + (TC_LABELS[h.timeControl] || h.timeControl)
-          + (h.endReason === 'koth' ? ' 👑' : h.endReason === 'threecheck' ? ' ⚡' : h.endReason === 'racing' ? ' 🏁' : '')
+          + kcHistVariantMark(h)
           + (h.ratingType === 'unrated' ? (isJa ? '・ノーレート' : ', unrated') : '') + ')</span></span>'
         + '<span style="color:' + (resultColor[h.result] || '#aaa') + ';font-weight:700;">' + (resultLabel[h.result] || h.result) + '</span>'
         + '<span style="color:#888;">' + dateText + '</span></div>'
@@ -3678,9 +3686,8 @@ applyBoardTheme();
       kothCheckbox.id = 'kothToggle_' + friendUid;
       const kothLabel = document.createElement('label');
       kothLabel.htmlFor = kothCheckbox.id;
-      kothLabel.textContent = LANG === 'ja' ? '👑 King of the Hill（キングが中央に着いたら勝ち・ノーレート）' : '👑 King of the Hill (reach the center with your king · unrated)';
+      kothLabel.textContent = LANG === 'ja' ? '👑 King of the Hill（キングが中央に着いたら勝ち）' : '👑 King of the Hill (reach the center with your king)';
       kothLabel.style.cursor = 'pointer';
-      kothCheckbox.onchange = () => { if (kothCheckbox.checked) ratedCheckbox.checked = false; ratedCheckbox.disabled = kothCheckbox.checked; };
       kothRow.appendChild(kothCheckbox);
       kothRow.appendChild(kothLabel);
       tcPanel.appendChild(kothRow);
@@ -3692,7 +3699,7 @@ applyBoardTheme();
       threeCheckbox.id = 'threeToggle_' + friendUid;
       const threeLabel = document.createElement('label');
       threeLabel.htmlFor = threeCheckbox.id;
-      threeLabel.textContent = LANG === 'ja' ? '⚡ スリーチェック（3回チェックしたら勝ち・ノーレート）' : '⚡ Three-check (give 3 checks to win · unrated)';
+      threeLabel.textContent = LANG === 'ja' ? '⚡ スリーチェック（3回チェックしたら勝ち）' : '⚡ Three-check (give 3 checks to win)';
       threeLabel.style.cursor = 'pointer';
       // 🎲 Chess960（ノーレートだけ）
       const c960Row = document.createElement('div');
@@ -3702,7 +3709,7 @@ applyBoardTheme();
       c960Checkbox.id = 'c960Toggle_' + friendUid;
       const c960Label = document.createElement('label');
       c960Label.htmlFor = c960Checkbox.id;
-      c960Label.textContent = LANG === 'ja' ? '🎲 Chess960（最初の駒の並びがランダム・ノーレート）' : '🎲 Chess960 (random starting position · unrated)';
+      c960Label.textContent = LANG === 'ja' ? '🎲 Chess960（最初の駒の並びがランダム）' : '🎲 Chess960 (random starting position)';
       c960Label.style.cursor = 'pointer';
       c960Row.appendChild(c960Checkbox);
       c960Row.appendChild(c960Label);
@@ -3714,16 +3721,13 @@ applyBoardTheme();
       rkCheckbox.id = 'rkToggle_' + friendUid;
       const rkLabel = document.createElement('label');
       rkLabel.htmlFor = rkCheckbox.id;
-      rkLabel.textContent = LANG === 'ja' ? '🏁 レーシングキングズ（キングを先に一番奥の段へ・チェック禁止・ノーレート）' : '🏁 Racing Kings (race your king to the last rank · no checks · unrated)';
+      rkLabel.textContent = LANG === 'ja' ? '🏁 レーシングキングズ（キングを先に一番奥の段へ・チェック禁止）' : '🏁 Racing Kings (race your king to the last rank · no checks)';
       rkLabel.style.cursor = 'pointer';
       rkRow.appendChild(rkCheckbox);
       rkRow.appendChild(rkLabel);
       const kcVarSync = (src) => {
         const all = [kothCheckbox, threeCheckbox, c960Checkbox, rkCheckbox];
         if (src && src.checked) all.forEach(cb => { if (cb !== src) cb.checked = false; });
-        const anyVar = all.some(cb => cb.checked);
-        if (anyVar) ratedCheckbox.checked = false;
-        ratedCheckbox.disabled = anyVar;
       };
       kothCheckbox.onchange = () => kcVarSync(kothCheckbox);
       threeCheckbox.onchange = () => kcVarSync(threeCheckbox);
@@ -3762,7 +3766,7 @@ applyBoardTheme();
           await set(ref(db, 'matchInvites/' + friendUid + '/' + user.uid), {
             username: myName, sentAt: Date.now(), timeControl: opt.key, fixed: fixed,
             corrDays: opt.key === 'correspondence' ? (opt.days || 3) : null,
-            rated: (kothCheckbox.checked || threeCheckbox.checked || c960Checkbox.checked || rkCheckbox.checked) ? false : ratedCheckbox.checked,
+            rated: ratedCheckbox.checked, // 変わり種もレートあり・なしを選べる（レートは変わり種ごとに別）
             variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : (c960Checkbox.checked ? 'c960' : (rkCheckbox.checked ? 'rk' : null)))
           });
         } catch (err) {
@@ -4133,7 +4137,10 @@ await set(ref(db, 'matches/' + matchId), {
   // ratings/{bullet|blitz|rapid|correspondence} に別々に記録する。
   // 以前の1つだけのレーティング(rating)は、そのタイプのレート戦をしたことがあるタイプにだけ引き継ぐ(したことがないタイプは1200から)
   const KC_TCS = ['bullet', 'blitz', 'rapid', 'correspondence'];
-  function kcTcLabel(tc) { return tc === 'correspondence' ? (LANG === 'ja' ? '通信対局' : 'Correspondence') : (tc.charAt(0).toUpperCase() + tc.slice(1)); }
+  function kcTcLabel(tc) { if (kcIsVariant(tc)) return kcVariantTag(tc, LANG === 'ja'); return tc === 'correspondence' ? (LANG === 'ja' ? '通信対局' : 'Correspondence') : (tc.charAt(0).toUpperCase() + tc.slice(1)); }
+  // 変わり種の対局は、持ち時間に関係なく、その変わり種専用のレート（例：rk）を使う
+  function kcRatingKey(m) { return (m && kcIsVariant(m.variant)) ? m.variant : ((m && m.timeControl) || 'rapid'); }
+  const KC_VARIANT_KEYS = ['koth', '3check', 'c960', 'rk'];
   function kcTcGames(p, tc) { const s = (p && p.tcStats && p.tcStats[tc]) || {}; return (s.wins || 0) + (s.losses || 0) + (s.draws || 0); }
   function kcRatingOf(p, tc) {
     if (p && p.ratings && typeof p.ratings[tc] === 'number') return p.ratings[tc];
@@ -4148,7 +4155,10 @@ await set(ref(db, 'matches/' + matchId), {
     const r = kcRatingOf(p, best);
     return { tc: best, r, text: kcTcLabel(best) + ' ' + r };
   }
-  function kcAllRatingsText(p) { return KC_TCS.map((tc) => kcTcLabel(tc) + ' ' + kcRatingOf(p, tc)).join(' ／ '); }
+  function kcAllRatingsText(p) {
+    const keys = KC_TCS.concat(KC_VARIANT_KEYS.filter((k) => kcTcGames(p, k) > 0)); // 変わり種は、レート戦を指したことがあるものだけ出す
+    return keys.map((tc) => kcTcLabel(tc) + ' ' + kcRatingOf(p, tc)).join(' ／ ');
+  }
   let allUsersMap = {};      // uid -> {username, ...}
   let myFriendsSet = new Set();
   let myIncomingSet = new Set();
@@ -4271,7 +4281,7 @@ await set(ref(db, 'matches/' + matchId), {
       blackJoined: isCorrespondence ? true : false,
       turnStartedAt: isCorrespondence ? kcNow() : null,
       corrDays: corrDays,
-      rated: !kcIsVariant(info.variant) && info.rated !== false && !(await window.kcInvolvesGuest(user.uid, fromUid)),
+      rated: info.rated !== false && !(await window.kcInvolvesGuest(user.uid, fromUid)),
       variant: kcIsVariant(info.variant) ? info.variant : null
     });
     await set(ref(db, 'currentMatches/' + user.uid + '/' + matchId), true);
@@ -5230,7 +5240,7 @@ const PIECE_IMG = {
       let count = 0;
       Object.keys(hist).forEach(k => {
         const h = hist[k];
-        if (k !== matchId && h && !kcIsUnratedHist(h) && h.opponentUid === oppUid && kcJstDay(h.endedAt) === today) count++;
+        if (k !== matchId && h && !kcIsUnratedHist(h) && h.opponentUid === oppUid && kcJstDay(h.endedAt) === today && (h.ratingType || h.timeControl) === kcRatingKey(m)) count++;
       });
       if (count >= KC_PAIR_DAILY_LIMIT) return { rated: false, reason: 'daily' };
     } catch (e) {}
@@ -5279,8 +5289,9 @@ const PIECE_IMG = {
     try {
       const oppUid = myColor === 'w' ? m.black : m.white;
       const tc = m.timeControl || 'rapid';
+      const rKey = kcRatingKey(m);
       const [myP, oppP] = await Promise.all([get(ref(db, 'publicProfiles/' + user.uid)), get(ref(db, 'publicProfiles/' + oppUid))]);
-      const myR = kcRatingOf(myP.val() || {}, tc), oppR = kcRatingOf(oppP.val() || {}, tc);
+      const myR = kcRatingOf(myP.val() || {}, rKey), oppR = kcRatingOf(oppP.val() || {}, rKey);
       await set(ref(db, 'matchHistory/' + user.uid + '/' + matchId), {
         opponentUid: oppUid,
         opponentName: (oppP.val() || {}).username || '?',
@@ -5291,7 +5302,8 @@ const PIECE_IMG = {
         endedAt: Date.now(),
         myRatingBefore: myR,
         myRatingAfter: myR,
-        ratingType: 'unrated'
+        ratingType: 'unrated',
+        variant: kcIsVariant(m.variant) ? m.variant : null
       });
     } catch (e) { try { console.warn('unrated history', e); } catch (_) {} }
   }
@@ -5332,7 +5344,8 @@ const PIECE_IMG = {
     ]);
     const myProfile = myProfileSnap.val() || {};
     const oppProfile = oppProfileSnap.val() || {};
-    const tc = m.timeControl || 'rapid';
+    const tcReal = m.timeControl || 'rapid';
+    const tc = kcRatingKey(m); // 変わり種は専用のレート
     const myRating = kcRatingOf(myProfile, tc);
     const oppRating = kcRatingOf(oppProfile, tc);
 
@@ -5372,7 +5385,7 @@ const PIECE_IMG = {
       ['tcStats/' + tc]: newTcEntry
     });
 
-    const openingName = m.startFen ? null : detectOpening(m.moves);
+    const openingName = (m.startFen || kcIsVariant(m.variant)) ? null : detectOpening(m.moves);
     if (openingName) {
       const privSnap = await get(ref(db, 'privateStats/' + user.uid + '/openings/' + openingName));
       await set(ref(db, 'privateStats/' + user.uid + '/openings/' + openingName), (privSnap.val() || 0) + 1);
@@ -5384,11 +5397,12 @@ const PIECE_IMG = {
       opponentRating: oppRating,
       result: myResult === 1 ? 'win' : (myResult === 0.5 ? 'draw' : 'loss'),
       endReason: endReason || 'unknown',
-      timeControl: tc,
+      timeControl: tcReal,
       endedAt: Date.now(),
       myRatingBefore: myRating,
       myRatingAfter: newRating,
-      ratingType: tc
+      ratingType: tc,
+      variant: kcIsVariant(m.variant) ? m.variant : null
     });
     // インサイト用：色・キャスリング・駒ごとの手数（自分だけが見られる場所に保存）
     try { await set(ref(db, 'privateStats/' + user.uid + '/games/' + matchId), kcGameDetails(m.moves || [], myColor)); } catch (e) {}
@@ -6216,7 +6230,8 @@ const PIECE_IMG = {
     body.appendChild(tabs);
     const since = kcInsDays ? Date.now() - kcInsDays * 86400000 : 0;
     const rows = Object.entries(data.history).map(([id, r]) => Object.assign({ id }, r))
-      .filter(r => r && r.result && (r.endedAt || 0) >= since);
+      .filter(r => r && r.result && (r.endedAt || 0) >= since)
+      .filter(r => !r.variant && KC_VARIANT_KEYS.indexOf(r.ratingType) === -1); // 変わり種の対局は、ふつうのチェスの集計には入れない
     const blank = () => ({ win: 0, draw: 0, loss: 0 });
     const add = (rec, res) => { if (rec[res] != null) rec[res]++; };
     body.appendChild(kcInsEl('p', 'font-size:0.75rem;color:var(--text-muted);margin:4px 0 0;', T('※ レート戦の記録から集計しています（ノーレートの対局は入りません）。', '* Based on your rated games (unrated games are not included).')));
@@ -8131,7 +8146,7 @@ const PIECE_IMG = {
               blackJoined: isCorr,
               turnStartedAt: isCorr ? kcNow() : null,
               corrDays: isCorr ? kcCorrDays(m) : null,
-              rated: !kcIsVariant(m.variant) && m.rated !== false && !(await window.kcInvolvesGuest(myUid, oppUid)),
+              rated: m.rated !== false && !(await window.kcInvolvesGuest(myUid, oppUid)),
               variant: kcIsVariant(m.variant) ? m.variant : null
             });
             await set(ref(db, 'currentMatches/' + myUid + '/' + newMatchId), true);
