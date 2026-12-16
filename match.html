@@ -2067,8 +2067,40 @@ applyBoardTheme();
   // 👑 King of the Hill：キングが中央の4マスに着いたら勝ち
   const KC_KOTH_SQ = ['d4', 'd5', 'e4', 'e5'];
   function kcKothWinMove(mv) { return !!mv && mv.piece === 'k' && KC_KOTH_SQ.indexOf(mv.to) !== -1; }
-  function kcIsVariant(v) { return v === 'koth' || v === '3check' || v === 'c960'; }
-  function kcVariantTag(v, ja) { return v === 'koth' ? '👑 King of the Hill' : v === '3check' ? (ja ? '⚡ スリーチェック' : '⚡ Three-check') : v === 'c960' ? '🎲 Chess960' : ''; }
+  function kcIsVariant(v) { return v === 'koth' || v === '3check' || v === 'c960' || v === 'rk'; }
+  function kcVariantTag(v, ja) { return v === 'koth' ? '👑 King of the Hill' : v === '3check' ? (ja ? '⚡ スリーチェック' : '⚡ Three-check') : v === 'c960' ? '🎲 Chess960' : v === 'rk' ? (ja ? '🏁 レーシングキングズ' : '🏁 Racing Kings') : ''; }
+  // 🏁 レーシングキングズ：ポーンなし。チェックをかける手は指せない。自分のキングを先に8段目に着けたら勝ち
+  // （白が先に着いたら、黒はあと1手だけ指せる。そこで黒も着いたら引き分け）
+  const KC_RK_START = '8/8/8/8/8/8/krbnNBRK/qrbnNBRQ w - - 0 1';
+  function kcRkStatus(g) { // 'w' | 'b' | 'draw' | null（まだ続く）
+    try {
+      const r8 = g.fen().split(' ')[0].split('/')[0];
+      const w = r8.indexOf('K') !== -1, b = r8.indexOf('k') !== -1;
+      if (w && b) return 'draw';
+      if (b) return 'b';
+      if (w) {
+        if (g.turn() === 'w') return 'w';
+        return g.moves({ verbose: true }).some(x => x.piece === 'k' && x.to[1] === '8') ? null : 'w';
+      }
+    } catch (e) {}
+    return null;
+  }
+  function kcWrapRK(g) {
+    if (!g || g.kcRK) return g;
+    const om = g.moves.bind(g), omv = g.move.bind(g), ou = g.undo.bind(g);
+    const noCheck = (san) => { const res = omv(san); if (!res) return false; const c = g.in_check(); ou(); return !c; };
+    g.moves = (o) => { const all = om(Object.assign({}, o || {}, { verbose: true })); const ok = all.filter(x => noCheck(x.san)); return (o && o.verbose) ? ok : ok.map(x => x.san); };
+    g.move = (mv, o) => { const res = omv(mv, o); if (!res) return res; if (g.in_check()) { ou(); return null; } return res; };
+    g.in_checkmate = () => false;
+    g.insufficient_material = () => false;
+    g.in_threefold_repetition = () => false;
+    g.in_stalemate = () => kcRkStatus(g) === null && g.moves().length === 0;
+    g.in_draw = () => g.in_stalemate();
+    g.game_over = () => kcRkStatus(g) !== null || g.moves().length === 0;
+    g.kcRK = true;
+    return g;
+  }
+  function kcVariantChess(m, fen) { const g = new Chess(fen === undefined ? kcStartFen(m) : fen); return (m && m.variant === 'rk') ? kcWrapRK(g) : g; }
   // 🎲 Chess960：最初の局面（対局データに startFen があればそこから、なければふつうの最初の局面）
   function kcStartFen(m) { return (m && m.startFen) ? m.startFen : undefined; }
   // 🎲 この端末の chess.js が Chess960 に対応しているか（外のサーバーの古い chess.js だと対応していない）
@@ -2077,13 +2109,14 @@ applyBoardTheme();
   // それでも読めないときは「終局ではない」扱いにする（空の盤を「ステイルメイト＝引き分け」とまちがえないため）
   function kcLoadGame(m) {
     const ok = (g) => { try { const b = g.fen().split(' ')[0]; return b.indexOf('K') !== -1 && b.indexOf('k') !== -1; } catch (e) { return false; } };
-    try { const g = new Chess(m && m.fen); if (ok(g)) return g; } catch (e) {}
+    const wrapV = (g) => (m && m.variant === 'rk') ? kcWrapRK(g) : g;
+    try { const g = new Chess(m && m.fen); if (ok(g)) return wrapV(g); } catch (e) {}
     try {
       const g = new Chess(kcStartFen(m));
       if (ok(g)) {
         let good = true;
         for (const mv of ((m && m.moves) || [])) { if (!g.move(mv.san)) { good = false; break; } }
-        if (good && ok(g)) return g;
+        if (good && ok(g)) return wrapV(g);
       }
     } catch (e) {}
     let g; try { g = new Chess(); } catch (e) { g = null; }
@@ -2157,6 +2190,7 @@ applyBoardTheme();
     resign: { ja: '相手の投了', en: 'Opponent resigned' },
     threecheck: { ja: '3回チェック', en: 'Three checks' },
     koth: { ja: 'キングが中央', en: 'King of the Hill' },
+    racing: { ja: 'キングがゴール', en: 'Racing Kings' },
     timeout: { ja: '時間切れ', en: 'Timeout' },
     draw_agreed: { ja: '合意ドロー', en: 'Draw agreed' },
     stalemate: { ja: 'ステイルメイト', en: 'Stalemate' },
@@ -2166,7 +2200,7 @@ applyBoardTheme();
     unknown: { ja: 'その他', en: 'Other' }
   };
   const END_REASON_COLOR = {
-    checkmate: '#e63946', resign: '#f4a259', threecheck: '#e9c46a', koth: '#d4a017', timeout: '#f7d060', draw_agreed: '#8ecae6',
+    checkmate: '#e63946', resign: '#f4a259', threecheck: '#e9c46a', koth: '#d4a017', racing: '#2a9d8f', timeout: '#f7d060', draw_agreed: '#8ecae6',
     stalemate: '#a3692d', threefold_repetition: '#4caf50', insufficient_material: '#9575cd', fifty_move: '#78909c', unknown: '#666'
   };
 
@@ -2331,7 +2365,7 @@ applyBoardTheme();
       historyHtml += '<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.08);font-size:0.85rem;">'
         + '<div style="display:flex;justify-content:space-between;">'
         + '<span>' + (h.opponentName || '?') + '<span style="color:#888;"> (' + (TC_LABELS[h.timeControl] || h.timeControl)
-          + (h.endReason === 'koth' ? ' 👑' : h.endReason === 'threecheck' ? ' ⚡' : '')
+          + (h.endReason === 'koth' ? ' 👑' : h.endReason === 'threecheck' ? ' ⚡' : h.endReason === 'racing' ? ' 🏁' : '')
           + (h.ratingType === 'unrated' ? (isJa ? '・ノーレート' : ', unrated') : '') + ')</span></span>'
         + '<span style="color:' + (resultColor[h.result] || '#aaa') + ';font-weight:700;">' + (resultLabel[h.result] || h.result) + '</span>'
         + '<span style="color:#888;">' + dateText + '</span></div>'
@@ -3672,21 +3706,34 @@ applyBoardTheme();
       c960Label.style.cursor = 'pointer';
       c960Row.appendChild(c960Checkbox);
       c960Row.appendChild(c960Label);
+      // 🏁 レーシングキングズ（ノーレートだけ）
+      const rkRow = document.createElement('div');
+      rkRow.style.cssText = 'font-size:0.75rem;margin-top:4px;display:flex;align-items:center;gap:6px;';
+      const rkCheckbox = document.createElement('input');
+      rkCheckbox.type = 'checkbox';
+      rkCheckbox.id = 'rkToggle_' + friendUid;
+      const rkLabel = document.createElement('label');
+      rkLabel.htmlFor = rkCheckbox.id;
+      rkLabel.textContent = LANG === 'ja' ? '🏁 レーシングキングズ（キングを先に一番奥の段へ・チェック禁止・ノーレート）' : '🏁 Racing Kings (race your king to the last rank · no checks · unrated)';
+      rkLabel.style.cursor = 'pointer';
+      rkRow.appendChild(rkCheckbox);
+      rkRow.appendChild(rkLabel);
       const kcVarSync = (src) => {
-        if (src === kothCheckbox && kothCheckbox.checked) { threeCheckbox.checked = false; c960Checkbox.checked = false; }
-        if (src === threeCheckbox && threeCheckbox.checked) { kothCheckbox.checked = false; c960Checkbox.checked = false; }
-        if (src === c960Checkbox && c960Checkbox.checked) { kothCheckbox.checked = false; threeCheckbox.checked = false; }
-        const anyVar = kothCheckbox.checked || threeCheckbox.checked || c960Checkbox.checked;
+        const all = [kothCheckbox, threeCheckbox, c960Checkbox, rkCheckbox];
+        if (src && src.checked) all.forEach(cb => { if (cb !== src) cb.checked = false; });
+        const anyVar = all.some(cb => cb.checked);
         if (anyVar) ratedCheckbox.checked = false;
         ratedCheckbox.disabled = anyVar;
       };
       kothCheckbox.onchange = () => kcVarSync(kothCheckbox);
       threeCheckbox.onchange = () => kcVarSync(threeCheckbox);
       c960Checkbox.onchange = () => kcVarSync(c960Checkbox);
+      rkCheckbox.onchange = () => kcVarSync(rkCheckbox);
       threeRow.appendChild(threeCheckbox);
       threeRow.appendChild(threeLabel);
       tcPanel.appendChild(threeRow);
       tcPanel.appendChild(c960Row);
+      tcPanel.appendChild(rkRow);
 
       const fixedRowLabel = document.createElement('div');
       fixedRowLabel.style.cssText = 'font-size:0.75rem;color:var(--text-muted);margin-top:4px;';
@@ -3715,8 +3762,8 @@ applyBoardTheme();
           await set(ref(db, 'matchInvites/' + friendUid + '/' + user.uid), {
             username: myName, sentAt: Date.now(), timeControl: opt.key, fixed: fixed,
             corrDays: opt.key === 'correspondence' ? (opt.days || 3) : null,
-            rated: (kothCheckbox.checked || threeCheckbox.checked || c960Checkbox.checked) ? false : ratedCheckbox.checked,
-            variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : (c960Checkbox.checked ? 'c960' : null))
+            rated: (kothCheckbox.checked || threeCheckbox.checked || c960Checkbox.checked || rkCheckbox.checked) ? false : ratedCheckbox.checked,
+            variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : (c960Checkbox.checked ? 'c960' : (rkCheckbox.checked ? 'rk' : null)))
           });
         } catch (err) {
           // 送れなかったときは、だまらずに理由を出す
@@ -4206,7 +4253,7 @@ await set(ref(db, 'matches/' + matchId), {
     const corrDays = isCorrespondence ? kcCorrDays(info) : null;
     const baseMs = isCorrespondence ? corrDays * KC_DAY_MS : TC_MS[timeControl].base;
     const incMs = info.fixed ? 0 : TC_MS[timeControl].inc;
-    const startFen960 = info.variant === 'c960' ? kcRandom960Fen() : null;
+    const startFen960 = info.variant === 'c960' ? kcRandom960Fen() : info.variant === 'rk' ? KC_RK_START : null;
     await set(ref(db, 'matches/' + matchId), {
       white: iAmWhite ? user.uid : fromUid,
       black: iAmWhite ? fromUid : user.uid,
@@ -4304,7 +4351,7 @@ await set(ref(db, 'matches/' + matchId), {
       const row = document.createElement('div');
       row.className = 'list-item';
       const label = document.createElement('span');
-      label.textContent = info.username + (info.variant === 'koth' ? ' 👑' : info.variant === '3check' ? ' ⚡' : info.variant === 'c960' ? ' 🎲' : '') + (info.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '');
+      label.textContent = info.username + (info.variant === 'koth' ? ' 👑' : info.variant === '3check' ? ' ⚡' : info.variant === 'c960' ? ' 🎲' : info.variant === 'rk' ? ' 🏁' : '') + (info.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '');
       const btnGroup = document.createElement('span');
 
       const acceptBtn = document.createElement('button');
@@ -4485,9 +4532,9 @@ await set(ref(db, 'matches/' + matchId), {
     if (st === 'timeout') { res = m.winner === myC ? 1 : 0; why = ja ? '時間切れ' : 'on time'; }
     else if (st === 'resigned') {
       res = m.winner === myC ? 1 : 0;
-      why = m.kothWin ? (ja ? 'キング・オブ・ザ・ヒル' : 'King of the Hill') : m.threeWin ? (ja ? '3チェック' : '3 checks') : (ja ? '投了' : 'by resignation');
+      why = m.rkWin ? (ja ? 'キングがゴール' : 'king reached the last rank') : m.kothWin ? (ja ? 'キング・オブ・ザ・ヒル' : 'King of the Hill') : m.threeWin ? (ja ? '3チェック' : '3 checks') : (ja ? '投了' : 'by resignation');
     }
-    else if (st === 'draw_agreed') { res = 0.5; why = ja ? '合意' : 'by agreement'; }
+    else if (st === 'draw_agreed') { res = 0.5; why = m.rkDraw ? (ja ? '両方のキングがゴール' : 'both kings reached the last rank') : (ja ? '合意' : 'by agreement'); }
     else if (gc && gc.game_over()) {
       if (gc.in_checkmate()) { res = (m.turn === 'w' ? 'b' : 'w') === myC ? 1 : 0; why = ja ? 'チェックメイト' : 'checkmate'; }
       else { res = 0.5; why = gc.in_stalemate() ? (ja ? 'ステイルメイト' : 'stalemate') : gc.in_threefold_repetition() ? (ja ? '3回同じ局面' : 'repetition') : gc.insufficient_material() ? (ja ? '駒不足' : 'insufficient material') : (ja ? '50手ルール' : '50-move rule'); }
@@ -4514,9 +4561,9 @@ await set(ref(db, 'matches/' + matchId), {
       await applyEloIfNeeded(matchId, m, user, wonByTimeout ? 1 : 0, 'timeout');
     } else if (m.status === 'resigned') {
       const iWonByResign = m.winner === myColor;
-      await applyEloIfNeeded(matchId, m, user, iWonByResign ? 1 : 0, m.threeWin ? 'threecheck' : m.kothWin ? 'koth' : 'resign');
+      await applyEloIfNeeded(matchId, m, user, iWonByResign ? 1 : 0, m.threeWin ? 'threecheck' : m.kothWin ? 'koth' : m.rkWin ? 'racing' : 'resign');
     } else if (m.status === 'draw_agreed') {
-      await applyEloIfNeeded(matchId, m, user, 0.5, 'draw_agreed');
+      await applyEloIfNeeded(matchId, m, user, 0.5, m.rkDraw ? 'racing' : 'draw_agreed');
     } else if (m.status === 'active') {
       try {
         const gc = kcLoadGame(m);
@@ -4968,6 +5015,7 @@ const PIECE_IMG = {
       ['White', m.whiteName || 'White'], ['Black', m.blackName || 'Black'], ['Result', result]
     ];
     if (m.variant === 'koth') tags.push(['Variant', 'King of the Hill']);
+    if (m.variant === 'rk') { tags.push(['Variant', 'Racing Kings']); tags.push(['SetUp', '1']); tags.push(['FEN', m.startFen || KC_RK_START]); }
     if (m.variant === '3check') tags.push(['Variant', 'Three-check']);
     if (m.variant === 'c960') { tags.push(['Variant', 'Chess960']); if (m.startFen) { tags.push(['SetUp', '1']); tags.push(['FEN', m.startFen]); } }
     let body = '';
@@ -7290,6 +7338,13 @@ const PIECE_IMG = {
     const key = (mid || 'match') + ':' + ((m.moves || []).length);
     rvState = { m, key, matchId: mid, myColor: col, ply: 0, view: 'summary', result: null };
     if (!KC_REVIEW_FREE) { rvRenderLocked(); return; }
+    if (m.variant === 'rk') { // 🏁 レーシングキングズは、ふつうのチェスの分析では正しく評価できないので、振り返りはしない
+      const body = document.getElementById('rvBody');
+      body.innerHTML = '';
+      rvHeader(body);
+      body.appendChild(rvJeneBubble('jene_wink', rvT('レーシングキングズは、ルールがちがうので、ジーンの振り返りにはまだ対応していないよ。', "Jene can't review Racing Kings games yet, because the rules are different.")));
+      return;
+    }
     let cached = rvMemCache[key];
     if (!cached) { try { const s = localStorage.getItem('kcReview2:' + key); if (s) cached = JSON.parse(s); } catch (e) {} }
     if (cached && rvLooksFailed(cached)) cached = null; // 前に分析がうまくいかなかった結果は使わない
@@ -8058,7 +8113,7 @@ const PIECE_IMG = {
             const tc = RM_TC_MS[m.timeControl] ? m.timeControl : 'rapid';
             const isCorr = tc === 'correspondence';
             const baseMs = isCorr ? kcCorrDays(m) * KC_DAY_MS : RM_TC_MS[tc].base;
-            const rmFen960 = m.variant === 'c960' ? kcRandom960Fen() : null;
+            const rmFen960 = m.variant === 'c960' ? kcRandom960Fen() : m.variant === 'rk' ? KC_RK_START : null;
             await set(ref(db, 'matches/' + newMatchId), {
               white: myColorNew === 'w' ? myUid : oppUid,
               black: myColorNew === 'w' ? oppUid : myUid,
@@ -8168,6 +8223,10 @@ const PIECE_IMG = {
         ? (iWonByResign
             ? (LANG === 'ja' ? '👑 キングが中央に着きました！あなたの勝ちです！' : '👑 Your king reached the center. You won!')
             : (LANG === 'ja' ? '👑 相手のキングが中央に着きました。負けです。' : "👑 Your opponent's king reached the center. You lost."))
+        : m.rkWin
+        ? (iWonByResign
+            ? (LANG === 'ja' ? '🏁 キングが先にゴールしました！あなたの勝ちです！' : '🏁 Your king reached the last rank first. You won!')
+            : (LANG === 'ja' ? '🏁 相手のキングが先にゴールしました。負けです。' : "🏁 Your opponent's king reached the last rank first. You lost."))
         : m.abandonedBy
         ? (iWonByResign
             ? (LANG === 'ja' ? '相手の接続が切れて戻らなかったため、あなたの勝ちです！' : 'Your opponent disconnected and did not return. You won!')
@@ -8176,13 +8235,15 @@ const PIECE_IMG = {
             ? (LANG === 'ja' ? '相手が投了しました。あなたの勝ちです！' : 'Your opponent resigned. You won!')
             : (LANG === 'ja' ? '投了しました。負けです。' : 'You resigned. You lost.'));
       { const de = document.getElementById('discWarn'); if (de) de.style.display = 'none'; }
-      applyEloIfNeeded(matchId, m, user, iWonByResign ? 1 : 0, m.abandonedBy ? 'abandon' : m.threeWin ? 'threecheck' : m.kothWin ? 'koth' : 'resign');
+      applyEloIfNeeded(matchId, m, user, iWonByResign ? 1 : 0, m.abandonedBy ? 'abandon' : m.threeWin ? 'threecheck' : m.kothWin ? 'koth' : m.rkWin ? 'racing' : 'resign');
       applyAnalysisIfNeeded(matchId, m, user, iWonByResign ? 1 : 0);
       document.getElementById('reportToggleBtn').style.display = 'inline-block';
       kcRenderRematch(m, user, matchId, statusEl);
     } else if (m.status === 'draw_agreed') {
-      statusEl.textContent = LANG === 'ja' ? '合意によりドローになりました。' : 'Draw agreed by both players.';
-      applyEloIfNeeded(matchId, m, user, 0.5, 'draw_agreed');
+      statusEl.textContent = m.rkDraw
+        ? (LANG === 'ja' ? '🏁 両方のキングがゴールしたので、引き分けです。' : '🏁 Both kings reached the last rank. It\'s a draw.')
+        : (LANG === 'ja' ? '合意によりドローになりました。' : 'Draw agreed by both players.');
+      applyEloIfNeeded(matchId, m, user, 0.5, m.rkDraw ? 'racing' : 'draw_agreed');
       applyAnalysisIfNeeded(matchId, m, user, 0.5);
       document.getElementById('reportToggleBtn').style.display = 'inline-block';
       kcRenderRematch(m, user, matchId, statusEl);
@@ -8214,6 +8275,7 @@ const PIECE_IMG = {
       kcRenderRematch(m, user, matchId, statusEl);
     } else {
       statusEl.textContent = (m.variant === 'koth' ? (LANG === 'ja' ? '👑 King of the Hill（キングを中央の4マスへ）| ' : '👑 King of the Hill (get your king to the center) | ') : '')
+        + (m.variant === 'rk' ? (LANG === 'ja' ? '🏁 レーシングキングズ（キングを先に8段目へ・チェック禁止）| ' : '🏁 Racing Kings (race to the 8th rank · no checks) | ') : '')
         + (m.variant === 'c960' ? (LANG === 'ja' ? '🎲 Chess960（キャスリングはキングを自分のルークへ）| ' : '🎲 Chess960 (to castle, move your king onto your rook) | ') : '')
         + (m.variant === '3check' ? kcThreeLabel(kcCheckCount(m.moves, myColor), kcCheckCount(m.moves, myColor === 'w' ? 'b' : 'w'), { ja: '相手', en: 'opponent' }) : '')
         + (LANG === 'ja' ? '対戦相手: ' : 'Opponent: ') + oppName
@@ -8393,12 +8455,12 @@ const PIECE_IMG = {
     // 確認待ちの手を仮に盤に置いているあいだは、チェックメイト・ステイルメイト・ドローの表示を出さない（指す前に結果がわかってしまうため）
     let kcIsPreview = false;
     if (kcPendingMove && !viewingHistory) {
-      const preview = new Chess(gameChess.fen());
+      const preview = kcVariantChess(m, gameChess.fen());
       const pmv = preview.move({ from: kcPendingMove.from, to: kcPendingMove.to, promotion: kcPendingMove.promo || 'q' });
       if (pmv) { displayChess = preview; displayLastMove = null; kcIsPreview = true; } else { kcPendingMove = null; if (confirmBar) confirmBar.style.display = 'none'; }
     }
     if (viewingHistory) {
-      displayChess = new Chess(kcStartFen(m));
+      displayChess = kcVariantChess(m);
       for (let i = 0; i < boardPly; i++) displayChess.move(m.moves[i].san);
       displayLastMove = null;
       if (boardPly > 0) {
@@ -8467,6 +8529,7 @@ const PIECE_IMG = {
       } else if (m.status === 'resigned' && m.winner) {
         setWinLose(m.winner, m.threeWin ? (ja ? '⚡ 3回チェック' : '⚡ Three checks')
           : m.kothWin ? (ja ? '👑 キングが中央' : '👑 King in the center')
+          : m.rkWin ? (ja ? '🏁 ゴール' : '🏁 Finish')
           : m.abandonedBy ? (ja ? '📶 切断' : '📶 Disconnected') : (ja ? '🏳️ 投了' : '🏳️ Resigned'));
       } else if (m.status === 'timeout' && m.winner) {
         setWinLose(m.winner, ja ? '⏰ 時間切れ' : '⏰ Time out');
@@ -8491,6 +8554,7 @@ const PIECE_IMG = {
         if (kcShowPremoves && kcPremoves.some(p => p.from === sq || p.to === sq)) cell.classList.add('premove');
         if (checkmateKingSq === sq) cell.classList.add('checkmate-king');
         if (m.variant === 'koth' && KC_KOTH_SQ.indexOf(sq) !== -1) cell.style.boxShadow = 'inset 0 0 0 3px rgba(212,160,23,0.9)';
+        if (m.variant === 'rk' && sq[1] === '8') cell.style.boxShadow = 'inset 0 0 0 3px rgba(42,157,143,0.85)';
         if (colOrder.indexOf(c) === 0) {
           const rankLabel = document.createElement('span');
           rankLabel.className = 'sq-label rank-label';
@@ -8939,11 +9003,12 @@ const PIECE_IMG = {
         const moveHistory = (m.moves || []).concat([{ san: move.san, color: move.color, captured: move.captured || null }]);
         const kothWon = m.variant === 'koth' && kcKothWinMove(move);
         const threeWon = m.variant === '3check' && !gameChess.in_checkmate() && kcCheckCount(moveHistory, myColor) >= 3;
+        const rkRes = m.variant === 'rk' ? kcRkStatus(gameChess) : null; // 🏁 だれかがゴールしたか
         // 🔀 条件つきの手：相手が「この局面で、この手が来たら」と予約していて、今の手がそれなら、相手の手もすぐに指す
         const oppColorC = myColor === 'w' ? 'b' : 'w';
         const condC = m.cond && m.cond[oppColorC];
         let condReply = null;
-        if (m.timeControl === 'correspondence' && condC && condC.ply === (m.moves || []).length && !kothWon && !threeWon && !gameChess.game_over()) {
+        if (m.timeControl === 'correspondence' && condC && condC.ply === (m.moves || []).length && !kothWon && !threeWon && !rkRes && !gameChess.game_over()) {
           const hit = (condC.lines || []).find(l => l && l.trig === move.san);
           if (hit) { try { condReply = gameChess.move(hit.reply) || null; } catch (e) { condReply = null; } }
         }
@@ -8954,6 +9019,7 @@ const PIECE_IMG = {
           extra = { [oppTimeKey]: CORRESPONDENCE_PER_MOVE_MS, lastMove: { from: condReply.from, to: condReply.to } };
           if (m.variant === 'koth' && kcKothWinMove(condReply)) extra = { ...extra, status: 'resigned', winner: oppColorC, kothWin: true };
           if (m.variant === '3check' && !gameChess.in_checkmate() && kcCheckCount(finalHistory, oppColorC) >= 3) extra = { ...extra, status: 'resigned', winner: oppColorC, threeWin: true };
+          if (m.variant === 'rk') { const r2 = kcRkStatus(gameChess); if (r2 === 'draw') extra = { ...extra, status: 'draw_agreed', rkDraw: true }; else if (r2) extra = { ...extra, status: 'resigned', winner: r2, rkWin: true }; }
         }
         const basePlies = (m.moves || []).length, me1 = myColor;
         const patch = {
@@ -8965,6 +9031,7 @@ const PIECE_IMG = {
           cond: null, // 予約は1手ごと：使っても使わなくても、ここで消す
           ...(kothWon ? { status: 'resigned', winner: me1, kothWin: true } : {}),
           ...(threeWon ? { status: 'resigned', winner: me1, threeWin: true } : {}),
+          ...(rkRes === 'draw' ? { status: 'draw_agreed', rkDraw: true } : (rkRes ? { status: 'resigned', winner: rkRes, rkWin: true } : {})),
           ...extra
         };
         try {
