@@ -2088,8 +2088,19 @@ applyBoardTheme();
   function kcWrapRK(g) {
     if (!g || g.kcRK) return g;
     const om = g.moves.bind(g), omv = g.move.bind(g), ou = g.undo.bind(g);
-    const noCheck = (san) => { const res = omv(san); if (!res) return false; const c = g.in_check(); ou(); return !c; };
-    g.moves = (o) => { const all = om(Object.assign({}, o || {}, { verbose: true })); const ok = all.filter(x => noCheck(x.san)); return (o && o.verbose) ? ok : ok.map(x => x.san); };
+    const noCheck = (x) => { const res = omv({ from: x.from, to: x.to, promotion: x.promotion }); if (!res) return false; const c = g.in_check(); ou(); return !c; };
+    // 同じ局面では、指せる手を1回だけ計算して使い回す（スマホで重くならないように）
+    let cacheFen = null, cacheAll = null;
+    const allLegal = () => {
+      const f = g.fen();
+      if (f !== cacheFen) { cacheAll = om({ verbose: true }).filter(noCheck); cacheFen = f; }
+      return cacheAll;
+    };
+    g.moves = (o) => {
+      let list = allLegal();
+      if (o && o.square) list = list.filter(x => x.from === o.square);
+      return (o && o.verbose) ? list.map(x => Object.assign({}, x)) : list.map(x => x.san);
+    };
     g.move = (mv, o) => { const res = omv(mv, o); if (!res) return res; if (g.in_check()) { ou(); return null; } return res; };
     g.in_checkmate = () => false;
     g.insufficient_material = () => false;
