@@ -5492,14 +5492,14 @@ const PIECE_IMG = {
 
   // 対局の手順をはじめから並べ直して、分析盤を作る（対局の前の手まで戻れるように）
   function kcBuildAnalysisChess() {
-    const c = new Chess(kcStartFen(latestMatchData));
+    const c = kcVariantChess(latestMatchData, kcStartFen(latestMatchData));
     const moves = (latestMatchData && latestMatchData.moves) || [];
     let ok = true;
     for (const mv of moves) { if (!c.move(mv.san)) { ok = false; break; } }
     const same = (a, b) => a.split(' ').slice(0, 4).join(' ') === b.split(' ').slice(0, 4).join(' ');
     if (!ok || !gameChess || !same(c.fen(), gameChess.fen())) {
       // 手順が合わないときは、今の局面だけで始める（その場合、対局の手までは戻れない）
-      const only = new Chess(gameChess ? gameChess.fen() : undefined);
+      const only = kcVariantChess(latestMatchData, gameChess ? gameChess.fen() : undefined);
       analysisBasePly = 0;
       return only;
     }
