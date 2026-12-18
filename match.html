@@ -496,6 +496,32 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 </details>
 
+<details class="box" id="dailyPuzzleBox" style="padding:8px;">
+  <summary data-ja="🗓️ 今日のパズル（毎日1問・ランキング）" data-en="🗓️ Daily Puzzle (one a day · ranking)">🗓️ 今日のパズル（毎日1問・ランキング）</summary>
+  <p style="font-size:0.85rem;color:var(--text-muted);" data-ja="毎日みんな同じ1問。チャンスは1回だけ！正解した人の中で、速く解いた順にランキングに載ります。問題は毎日0時（日本時間）に変わります。" data-en="Everyone gets the same puzzle each day, and you only get one try! Players who solve it are ranked by time. A new puzzle comes every day at midnight (Japan time).">毎日みんな同じ1問。チャンスは1回だけ！正解した人の中で、速く解いた順にランキングに載ります。問題は毎日0時（日本時間）に変わります。</p>
+  <div style="display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin:6px 0;">
+    <div style="text-align:center;">
+      <div style="font-family:'Cinzel',serif;font-size:1.1rem;font-weight:700;color:var(--brown-dark);" id="dailyDateVal">-</div>
+      <div style="font-size:0.68rem;color:var(--text-muted);" data-ja="今日の日付" data-en="Today">今日の日付</div>
+    </div>
+    <div style="text-align:center;">
+      <div style="font-family:'Cinzel',serif;font-size:1.1rem;font-weight:700;color:var(--brown-dark);" id="dailyStreakVal">0</div>
+      <div style="font-size:0.68rem;color:var(--text-muted);" data-ja="連続正解（日）" data-en="Daily streak">連続正解（日）</div>
+    </div>
+    <div style="text-align:center;">
+      <div style="font-family:'Cinzel',serif;font-size:1.1rem;font-weight:700;color:var(--brown-dark);" id="dailyTimeVal">0.0s</div>
+      <div style="font-size:0.68rem;color:var(--text-muted);" data-ja="タイム" data-en="Time">タイム</div>
+    </div>
+  </div>
+  <p id="dailyStatusMsg" style="text-align:center;font-weight:700;line-height:1.5;min-height:3em;display:flex;align-items:center;justify-content:center;color:var(--brown-dark);margin:4px 0;"></p>
+  <div style="position:relative;display:inline-block;width:100%;">
+    <div id="dailyBoard" class="chessboard"></div>
+    <div id="dailyCover" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(253,247,239,0.92);border-radius:6px;z-index:6;">
+      <button id="btnDailyStart" type="button" style="font-size:1.1rem;padding:12px 26px;" data-ja="▶ スタート（時間をはかります）" data-en="▶ Start (the clock starts)">▶ スタート（時間をはかります）</button>
+    </div>
+  </div>
+  <div id="dailyRankBox" style="margin-top:10px;"></div>
+</details>
 <details class="box" id="puzzleModeBox" style="padding:8px;">
   <summary data-ja="🧩 パズルストリーク(ログイン不要)" data-en="🧩 Puzzle Streak (no login required)">🧩 パズルストリーク(ログイン不要)</summary>
   <p style="font-size:0.85rem;color:var(--text-muted);" data-ja="正解が続く限りノンストップ!問題はだんだん難しくなり、たまに激ムズ問題が紛れ込みます。🔥" data-en="Solve non-stop as long as you can! Puzzles get gradually harder, with occasional super-hard surprises mixed in. 🔥">正解が続く限りノンストップ!問題はだんだん難しくなり、たまに激ムズ問題が紛れ込みます。🔥</p>
@@ -10742,6 +10768,216 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     onAuthStateChanged(auth, (usr) => { if (usr) kcSyncAiBadges(); if (document.getElementById('rankingBox').open) kcRenderRanking(); });
   } catch (e) {}
   // ===== ここまでランキング =====
+
+  // ===== 🗓️ 今日のパズル：毎日みんな同じ1問。チャンスは1回。正解した人をタイム順に並べる =====
+  // 問題は3手以上のパズルから、日付で決める（同じ問題がしばらく出ないように、187日で一回りする並べ方）
+  const KC_DAILY_POOL = PUZZLES.filter(p => p.moves.length >= 3).sort((a, b) => a.order - b.order);
+  const kcDaily = { day: null, p: null, chess: null, started: false, done: false, ok: false, t0: 0, ms: 0, moveIndex: 0, selected: null, targets: [], lastFrom: null, lastTo: null, timer: null, busy: false, flip: false };
+  function kcDailyDayNum(day) { return Math.floor(Date.parse(day + 'T00:00:00Z') / 86400000); }
+  function kcDailyPick(day) { const n = KC_DAILY_POOL.length; return KC_DAILY_POOL[((kcDailyDayNum(day) * 37) % n + n) % n]; }
+  function kcDailyLocal(day) { try { return JSON.parse(localStorage.getItem('kcDaily_' + day) || 'null'); } catch (e) { return null; } }
+  function kcDailySaveLocal(day, rec) { try { localStorage.setItem('kcDaily_' + day, JSON.stringify(rec)); } catch (e) {} }
+  // 連続正解の日数（この端末の記録から数える）
+  function kcDailyStreak(today) {
+    let n = 0, d = kcDailyDayNum(today);
+    const rec0 = kcDailyLocal(today);
+    if (!(rec0 && rec0.ok)) d -= 1; // 今日まだ解いていなければ、昨日までで数える
+    for (;;) {
+      const key = new Date(d * 86400000).toISOString().slice(0, 10);
+      const r = kcDailyLocal(key);
+      if (r && r.ok) { n++; d--; } else break;
+    }
+    return n;
+  }
+  function kcDailyFmt(ms) { return (ms / 1000).toFixed(1) + (LANG === 'ja' ? '秒' : 's'); }
+  function kcDailyStatus(msg, cls) {
+    const el = document.getElementById('dailyStatusMsg');
+    if (!el) return;
+    kcSetText(el, msg);
+    el.style.color = cls === 'bad' ? 'var(--status-bad)' : (cls === 'good' ? 'var(--status-good)' : 'var(--brown-dark)');
+  }
+  function kcDailyRender() {
+    const board = document.getElementById('dailyBoard');
+    if (!board || !kcDaily.chess) return;
+    board.innerHTML = '';
+    const files = ['a','b','c','d','e','f','g','h'];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const row = kcDaily.flip ? 7 - r : r, col = kcDaily.flip ? 7 - c : c;
+        const sq = files[col] + (8 - row);
+        const cell = document.createElement('div');
+        cell.className = 'sq ' + ((col + row) % 2 === 0 ? 'light' : 'dark');
+        cell.dataset.sq = sq;
+        if (kcDaily.lastFrom === sq || kcDaily.lastTo === sq) cell.classList.add('last-move');
+        if (kcDaily.selected === sq) cell.classList.add('selected');
+        const piece = kcDaily.started ? kcDaily.chess.get(sq) : null; // スタート前は駒を見せない
+        if (kcDaily.targets.includes(sq)) cell.classList.add(piece ? 'hint-capture' : 'hint-move');
+        if (c === 0) { const l = document.createElement('span'); l.className = 'sq-label rank-label'; l.textContent = 8 - row; cell.appendChild(l); }
+        if (r === 7) { const l = document.createElement('span'); l.className = 'sq-label file-label'; l.textContent = files[col]; cell.appendChild(l); }
+        if (piece) {
+          const img = document.createElement('img');
+          img.src = PIECE_IMG[piece.color + piece.type.toUpperCase()];
+          img.style.width = '100%'; img.style.height = '100%'; img.style.pointerEvents = 'none';
+          cell.appendChild(img);
+        }
+        cell.onclick = () => kcDailyClick(sq);
+        board.appendChild(cell);
+      }
+    }
+  }
+  function kcDailyTick() {
+    const el = document.getElementById('dailyTimeVal');
+    if (el) el.textContent = kcDailyFmt(kcDaily.done ? kcDaily.ms : (kcDaily.started ? Date.now() - kcDaily.t0 : 0));
+  }
+  function kcDailyInit() {
+    const day = kcJstDay();
+    kcDaily.day = day;
+    kcDaily.p = kcDailyPick(day);
+    kcDaily.chess = new Chess(kcDaily.p.fen);
+    kcDaily.flip = kcDaily.chess.turn() === 'b';
+    kcDaily.moveIndex = 0; kcDaily.selected = null; kcDaily.targets = []; kcDaily.lastFrom = kcDaily.lastTo = null; kcDaily.busy = false;
+    const dv = document.getElementById('dailyDateVal'); if (dv) dv.textContent = day.slice(5).replace('-', '/');
+    const sv = document.getElementById('dailyStreakVal'); if (sv) sv.textContent = kcDailyStreak(day);
+    const rec = kcDailyLocal(day);
+    const cover = document.getElementById('dailyCover');
+    if (rec) {
+      // 今日はもう解いた：答えの局面を見せる
+      kcDaily.started = true; kcDaily.done = true; kcDaily.ok = !!rec.ok; kcDaily.ms = rec.ms || 0;
+      kcDaily.p.moves.forEach(sn => { try { const mv = kcDaily.chess.move(sn); if (mv) { kcDaily.lastFrom = mv.from; kcDaily.lastTo = mv.to; } } catch (e) {} });
+      if (cover) cover.style.display = 'none';
+      kcDailyStatus(() => rec.ok
+        ? (LANG === 'ja' ? '✅ 今日のパズルは正解しました（' + kcDailyFmt(rec.ms) + '）。また明日！' : "✅ You solved today's puzzle (" + kcDailyFmt(rec.ms) + '). See you tomorrow!')
+        : (LANG === 'ja' ? '今日のパズルは不正解でした。答えはこの局面です。また明日ちょうせんしてね！' : "You missed today's puzzle. This is the answer. Try again tomorrow!"), rec.ok ? 'good' : 'bad');
+    } else {
+      kcDaily.started = false; kcDaily.done = false;
+      if (cover) cover.style.display = 'flex';
+      const turn = kcDaily.chess.turn();
+      kcDailyStatus(() => LANG === 'ja' ? ((turn === 'w' ? '白番' : '黒番') + 'です。準備ができたら「スタート」を押してください。') : ((turn === 'w' ? 'White' : 'Black') + ' to move. Press "Start" when you are ready.'));
+    }
+    kcDailyTick();
+    kcDailyRender();
+    kcDailyLoadRanking();
+  }
+  function kcDailyStart() {
+    if (kcDaily.started) return;
+    kcDaily.started = true; kcDaily.t0 = Date.now();
+    const cover = document.getElementById('dailyCover'); if (cover) cover.style.display = 'none';
+    clearInterval(kcDaily.timer);
+    kcDaily.timer = setInterval(kcDailyTick, 100);
+    const turn = kcDaily.chess.turn();
+    kcDailyStatus(() => LANG === 'ja' ? ((turn === 'w' ? '白番' : '黒番') + 'です。いちばんいい手を指してください！') : ((turn === 'w' ? 'White' : 'Black') + ' to move. Find the best move!'));
+    kcDailyRender();
+  }
+  function kcDailyClick(sq) {
+    if (!kcDaily.started || kcDaily.done || kcDaily.busy) return;
+    const piece = kcDaily.chess.get(sq);
+    const turn = kcDaily.chess.turn();
+    if (kcDaily.selected && kcDaily.targets.includes(sq)) {
+      const from = kcDaily.selected;
+      const res = kcDaily.chess.move({ from, to: sq, promotion: 'q' });
+      kcDaily.selected = null; kcDaily.targets = [];
+      const want = kcDaily.p.moves[kcDaily.moveIndex];
+      if (res && res.san === want) {
+        kcDaily.lastFrom = res.from; kcDaily.lastTo = res.to; kcDaily.moveIndex++;
+        kcDailyRender();
+        if (kcDaily.moveIndex >= kcDaily.p.moves.length) { kcDailyFinish(true); return; }
+        kcDaily.busy = true;
+        setTimeout(() => {
+          const om = kcDaily.chess.move(kcDaily.p.moves[kcDaily.moveIndex]);
+          if (om) { kcDaily.lastFrom = om.from; kcDaily.lastTo = om.to; }
+          kcDaily.moveIndex++;
+          kcDaily.busy = false;
+          kcDailyRender();
+          if (kcDaily.moveIndex >= kcDaily.p.moves.length) kcDailyFinish(true);
+          else kcDailyStatus(() => LANG === 'ja' ? 'いいね！続きの手を指してください。' : 'Good! Find the next move.');
+        }, 450);
+      } else {
+        if (res) kcDaily.chess.undo();
+        kcDailyFinish(false);
+      }
+      return;
+    }
+    if (piece && piece.color === turn) {
+      kcDaily.selected = sq;
+      kcDaily.targets = kcDaily.chess.moves({ square: sq, verbose: true }).map(m => m.to);
+    } else { kcDaily.selected = null; kcDaily.targets = []; }
+    kcDailyRender();
+  }
+  async function kcDailyFinish(ok) {
+    kcDaily.done = true; kcDaily.ok = ok; kcDaily.ms = Date.now() - kcDaily.t0;
+    clearInterval(kcDaily.timer); kcDailyTick();
+    kcDailySaveLocal(kcDaily.day, { ok, ms: kcDaily.ms });
+    const sv = document.getElementById('dailyStreakVal'); if (sv) sv.textContent = kcDailyStreak(kcDaily.day);
+    if (ok) {
+      try { playPuzzleCorrect(); } catch (e) {}
+      const ms = kcDaily.ms;
+      kcDailyStatus(() => LANG === 'ja' ? '🎉 正解！タイムは ' + kcDailyFmt(ms) + ' です。' : '🎉 Correct! Your time: ' + kcDailyFmt(ms) + '.', 'good');
+    } else {
+      try { playPuzzleWrong(); } catch (e) {}
+      // 答えを順番に見せる
+      kcDailyStatus(() => LANG === 'ja' ? '残念、不正解…。答えを見せるね。また明日ちょうせんしてね！' : "Not quite... Here's the answer. Try again tomorrow!", 'bad');
+      kcDaily.busy = true;
+      const rest = kcDaily.p.moves.slice(kcDaily.moveIndex);
+      for (const sn of rest) {
+        await new Promise(r => setTimeout(r, 700));
+        try { const mv = kcDaily.chess.move(sn); if (mv) { kcDaily.lastFrom = mv.from; kcDaily.lastTo = mv.to; } } catch (e) {}
+        kcDailyRender();
+      }
+      kcDaily.busy = false;
+    }
+    await kcDailySubmit(ok, kcDaily.ms);
+    kcDailyLoadRanking();
+  }
+  // ランキングに記録する（ログインしている人だけ。1日1回だけ書ける）
+  let kcDailyNote = '';
+  async function kcDailySubmit(ok, ms) {
+    const u = auth.currentUser;
+    if (!u) { kcDailyNote = 'login'; return; }
+    try {
+      let name = '';
+      try { const ps = await get(ref(db, 'users/' + u.uid)); name = (ps.val() || {}).username || ''; } catch (e) {}
+      await set(ref(db, 'dailyPuzzle/' + kcDaily.day + '/' + u.uid), { name: name || (LANG === 'ja' ? 'ゲスト' : 'Guest'), ok: !!ok, ms: Math.round(ms), at: Date.now() });
+      kcDailyNote = '';
+    } catch (e) { kcDailyNote = 'err'; console.warn('daily submit', e); }
+  }
+  async function kcDailyLoadRanking() {
+    const box = document.getElementById('dailyRankBox');
+    if (!box) return;
+    const ja = LANG === 'ja';
+    const u = auth.currentUser;
+    let rows = [];
+    let failed = false;
+    if (u) {
+      try { const snap = await get(ref(db, 'dailyPuzzle/' + kcDaily.day)); rows = Object.entries(snap.val() || {}).map(([uid, r]) => Object.assign({ uid }, r)); }
+      catch (e) { failed = true; }
+    }
+    const solved = rows.filter(r => r.ok).sort((a, b) => a.ms - b.ms || a.at - b.at);
+    box.innerHTML = '';
+    const h = document.createElement('div');
+    h.style.cssText = 'font-weight:700;color:var(--brown-dark);margin-bottom:4px;';
+    h.textContent = ja ? ('🏆 今日のランキング（正解 ' + solved.length + '人 / ちょうせん ' + rows.length + '人）') : ('🏆 Today\'s ranking (' + solved.length + ' solved / ' + rows.length + ' tried)');
+    box.appendChild(h);
+    const note = (t) => { const d = document.createElement('div'); d.style.cssText = 'font-size:0.82rem;color:var(--text-muted);'; d.textContent = t; box.appendChild(d); };
+    if (!u) { note(ja ? 'ログインすると、ランキングに参加できます。' : 'Log in to join the ranking.'); return; }
+    if (failed || kcDailyNote === 'err') { note(ja ? 'ランキングを読み込めませんでした。しばらくしてから開き直してください。' : 'Could not load the ranking. Please try again later.'); }
+    if (!solved.length && !failed) note(ja ? 'まだ正解した人はいません。一番乗りをめざそう！' : 'No one has solved it yet. Be the first!');
+    const medal = ['🥇', '🥈', '🥉'];
+    solved.slice(0, 10).forEach((r, i) => {
+      const d = document.createElement('div');
+      d.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:3px 6px;border-radius:6px;font-size:0.9rem;' + (r.uid === u.uid ? 'background:rgba(224,168,0,0.18);font-weight:700;' : '');
+      const a = document.createElement('span'); a.textContent = (medal[i] || (i + 1) + '.') + ' ' + (r.name || '?');
+      const b = document.createElement('span'); b.textContent = kcDailyFmt(r.ms);
+      d.appendChild(a); d.appendChild(b); box.appendChild(d);
+    });
+    const myIdx = solved.findIndex(r => r.uid === u.uid);
+    if (myIdx >= 10) note(ja ? ('あなたは ' + (myIdx + 1) + '位です（' + kcDailyFmt(solved[myIdx].ms) + '）') : ('You are #' + (myIdx + 1) + ' (' + kcDailyFmt(solved[myIdx].ms) + ')'));
+  }
+  document.getElementById('btnDailyStart').onclick = kcDailyStart;
+  kcDailyInit();
+  // ログインの状態が分かったら、ランキングを読み直す。日付が変わったら新しい問題にする
+  try { onAuthStateChanged(auth, () => kcDailyLoadRanking()); } catch (e) {}
+  setInterval(() => { if (kcJstDay() !== kcDaily.day && !(kcDaily.started && !kcDaily.done)) kcDailyInit(); }, 60000);
+  // ===== ここまで今日のパズル =====
 
   // ===== 中盤のレッスン =====
   // 局面はすべて Stockfish で確かめ、正解の手がほかの手よりはっきり良いものだけを選んでいる
