@@ -3654,7 +3654,7 @@ applyBoardTheme();
       const friendUids = friendsSnap.exists() ? Object.keys(friendsSnap.val()) : [];
       for (const friendUid of friendUids) {
         await remove(ref(db, 'friends/' + friendUid + '/' + myUid));
-        await remove(ref(db, 'matchInvites/' + friendUid + '/' + myUid));
+        for (const k of [myUid, myUid + '__2', myUid + '__3']) await remove(ref(db, 'matchInvites/' + friendUid + '/' + k));
       }
 
       // 自分が送った友達申請を、相手側のfriendRequestsからも削除
@@ -4055,25 +4055,60 @@ applyBoardTheme();
       const challengeBtn = document.createElement('button');
       challengeBtn.style.fontSize = '0.75rem';
       challengeBtn.style.padding = '4px 10px';
-      const pendingInviteSnap = await get(ref(db, 'matchInvites/' + friendUid + '/' + user.uid));
-      let hasPendingInvite = pendingInviteSnap.exists();
-      const updateChallengeBtnLabel = () => {
-        challengeBtn.textContent = hasPendingInvite ? (LANG === 'ja' ? '取り消す' : 'Cancel') : (LANG === 'ja' ? '対局を申し込む' : 'Challenge');
-        challengeBtn.style.background = hasPendingInvite ? '#a33' : '';
-      };
-      updateChallengeBtnLabel();
-      // 相手が申し込みを受けたり断ったりしたら、ボタンを「対局を申し込む」に戻す（その場で見張る）
-      try {
-        window.kcInviteWatch = window.kcInviteWatch || {};
-        if (window.kcInviteWatch[friendUid]) window.kcInviteWatch[friendUid]();
-        window.kcInviteWatch[friendUid] = onValue(ref(db, 'matchInvites/' + friendUid + '/' + user.uid), (snap) => {
-          hasPendingInvite = snap.exists();
-          if (challengeBtn.isConnected) updateChallengeBtnLabel();
-        });
-      } catch (e) {}
+      // 同じ友達に、種類のちがう申し込みを3つまで送れる（キーは 自分のID・自分のID__2・自分のID__3）
+      let myPending = []; // [[キー, 申し込みの中身], ...]
       const tcPanel = document.createElement('span');
       tcPanel.style.display = 'none';
       tcPanel.style.width = '100%';
+      const pendingBox = document.createElement('div');
+      pendingBox.style.cssText = 'font-size:0.75rem;margin-top:4px;';
+      tcPanel.appendChild(pendingBox);
+      const renderPending = () => {
+        pendingBox.innerHTML = '';
+        if (!myPending.length) return;
+        const ja = LANG === 'ja';
+        const head = document.createElement('div');
+        head.style.cssText = 'font-weight:700;margin-bottom:2px;';
+        head.textContent = ja ? ('申し込み中（' + myPending.length + '/' + KC_INVITE_MAX + '）') : ('Pending challenges (' + myPending.length + '/' + KC_INVITE_MAX + ')');
+        pendingBox.appendChild(head);
+        myPending.forEach(([k, inf]) => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:6px;margin:2px 0;';
+          const t = document.createElement('span');
+          t.style.flex = '1';
+          t.textContent = kcInviteDesc(inf, ja);
+          const x = document.createElement('button');
+          x.type = 'button';
+          x.textContent = ja ? '取り消す' : 'Cancel';
+          x.style.cssText = 'font-size:0.72rem;padding:2px 8px;margin:0;background:#a33;';
+          x.onclick = async () => { x.disabled = true; try { await remove(ref(db, 'matchInvites/' + friendUid + '/' + k)); } catch (e) { x.disabled = false; } };
+          row.appendChild(t); row.appendChild(x);
+          pendingBox.appendChild(row);
+        });
+        if (myPending.length >= KC_INVITE_MAX) {
+          const full = document.createElement('div');
+          full.style.cssText = 'color:#b42318;font-weight:700;margin-top:2px;';
+          full.textContent = ja ? '申し込みは3つまでです。どれかを取り消すか、受けてもらうと、また申し込めます。' : 'You can send up to 3 challenges. Cancel one, or wait for one to be accepted.';
+          pendingBox.appendChild(full);
+        }
+      };
+      const updateChallengeBtnLabel = () => {
+        const n = myPending.length;
+        challengeBtn.textContent = n ? (LANG === 'ja' ? ('申し込み中 ' + n + '/' + KC_INVITE_MAX) : ('Pending ' + n + '/' + KC_INVITE_MAX)) : (LANG === 'ja' ? '対局を申し込む' : 'Challenge');
+        challengeBtn.style.background = n ? '#a3692d' : '';
+        renderPending();
+      };
+      updateChallengeBtnLabel();
+      // 相手が申し込みを受けたり断ったりしたら、その場で表示を直す（見張る）
+      try {
+        window.kcInviteWatch = window.kcInviteWatch || {};
+        if (window.kcInviteWatch[friendUid]) window.kcInviteWatch[friendUid]();
+        window.kcInviteWatch[friendUid] = onValue(ref(db, 'matchInvites/' + friendUid), (snap) => {
+          const all = snap.val() || {};
+          myPending = Object.entries(all).filter(([k]) => kcInviteSlots(user.uid).indexOf(k) !== -1).sort((a, b) => ((a[1] && a[1].sentAt) || 0) - ((b[1] && b[1].sentAt) || 0));
+          if (challengeBtn.isConnected) updateChallengeBtnLabel();
+        });
+      } catch (e) {}
 
       const ratedRow = document.createElement('div');
       ratedRow.style.cssText = 'font-size:0.75rem;margin-top:4px;display:flex;align-items:center;gap:6px;';
@@ -4196,8 +4231,12 @@ applyBoardTheme();
         if (window.KC_BANNED) { alert(LANG === 'ja' ? 'このアカウントは利用規約に反する行為があったため、オンライン対局を利用できません。' : 'This account has been restricted from online play due to a violation of our rules.'); return; }
         const myProfile = await get(ref(db, 'users/' + user.uid));
         const myName = myProfile.exists() ? myProfile.val().username : user.displayName;
+        const used = myPending.map(x => x[0]);
+        const slot = kcInviteSlots(user.uid).find(k => used.indexOf(k) === -1);
+        if (!slot) { renderPending(); return; }
         try {
-          await set(ref(db, 'matchInvites/' + friendUid + '/' + user.uid), {
+          await set(ref(db, 'matchInvites/' + friendUid + '/' + slot), {
+            fromUid: user.uid,
             username: myName, sentAt: Date.now(), timeControl: opt.key, fixed: fixed,
             corrDays: opt.key === 'correspondence' ? (opt.days || 3) : null,
             rated: ratedCheckbox.checked, // 変わり種もレートあり・なしを選べる（レートは変わり種ごとに別）
@@ -4211,9 +4250,8 @@ applyBoardTheme();
           console.error('invite failed', err);
           return;
         }
-        tcPanel.style.display = 'none';
-        hasPendingInvite = true;
-        updateChallengeBtnLabel();
+        { const em = tcPanel.querySelector('.kc-invite-err'); if (em) em.remove(); }
+        if (used.length + 1 >= KC_INVITE_MAX) tcPanel.style.display = 'none';
       };
       TC_OPTIONS.forEach(opt => {
         const fixedBtn = document.createElement('button');
@@ -4246,12 +4284,6 @@ applyBoardTheme();
       });
 
       challengeBtn.onclick = async () => {
-        if (hasPendingInvite) {
-          await remove(ref(db, 'matchInvites/' + friendUid + '/' + user.uid));
-          hasPendingInvite = false;
-          updateChallengeBtnLabel();
-          return;
-        }
         tcPanel.style.display = tcPanel.style.display === 'none' ? 'inline-block' : 'none';
       };
          const menuWrap = document.createElement('span');
@@ -4679,8 +4711,16 @@ await set(ref(db, 'matches/' + matchId), {
     }
   }
 
+  // 申し込みは、同じ相手から3つまで（キーは 相手のID・相手のID__2・相手のID__3）
+  const KC_INVITE_MAX = 3;
+  function kcInviteSlots(uid) { return [uid, uid + '__2', uid + '__3']; }
+  function kcInviteFrom(key, info) { return (info && info.fromUid) || String(key).replace(/__\d+$/, ''); }
+  function kcInviteDesc(info, ja) {
+    const tc = info.timeControl === 'correspondence' ? kcCorrLabel(info) : (TC_LABELS[info.timeControl] || (ja ? 'ラピッド' : 'Rapid'));
+    return (kcIsVariant(info.variant) ? kcVariantTag(info.variant, ja) + (ja ? '・' : ', ') : '') + tc + (info.timeControl !== 'correspondence' && info.fixed === false ? (ja ? '（加算あり）' : ' (+inc)') : '') + (info.rated === false ? (ja ? '・ノーレート' : ', unrated') : '');
+  }
   // 対局の申し込みを受ける（一覧のボタンと、上に出る通知の両方から使う）。作った対局のIDを返す
-  async function kcAcceptInvite(user, fromUid, info) {
+  async function kcAcceptInvite(user, fromUid, info, key) {
     if (window.KC_BANNED) { alert(LANG === 'ja' ? 'このアカウントは利用規約に反する行為があったため、オンライン対局を利用できません。' : 'This account has been restricted from online play due to a violation of our rules.'); return; }
     const matchId = 'm_' + Date.now();
     const iAmWhite = Math.random() < 0.5;
@@ -4720,12 +4760,12 @@ await set(ref(db, 'matches/' + matchId), {
     });
     await set(ref(db, 'currentMatches/' + user.uid + '/' + matchId), true);
     await set(ref(db, 'currentMatches/' + fromUid + '/' + matchId), true);
-    await remove(ref(db, 'matchInvites/' + user.uid + '/' + fromUid));
+    await remove(ref(db, 'matchInvites/' + user.uid + '/' + (key || fromUid)));
     return matchId;
   }
-  // 対局の申し込みを断る
-  async function kcDeclineInvite(user, fromUid) {
-    await remove(ref(db, 'matchInvites/' + user.uid + '/' + fromUid));
+  // 対局の申し込みを断る（key は申し込みのキー）
+  async function kcDeclineInvite(user, key) {
+    await remove(ref(db, 'matchInvites/' + user.uid + '/' + key));
   }
 
   // ===== 対局の申し込みが届いたら、画面の上に通知を出す（受ける／✕で断る） =====
@@ -4743,8 +4783,10 @@ await set(ref(db, 'matches/' + matchId), {
   function kcUpdateInviteToasts(user, data) {
     const box = kcInviteToastBox();
     const live = {};
-    Object.entries(data || {}).forEach(([fromUid, info]) => {
-      const key = fromUid + ':' + (info.sentAt || info.timeControl || '');
+    Object.entries(data || {}).forEach(([invKey, info]) => {
+      if (!info) return;
+      const fromUid = kcInviteFrom(invKey, info);
+      const key = invKey + ':' + (info.sentAt || info.timeControl || '');
       live[key] = true;
       if (kcToastShown.has(key)) return;
       kcToastShown.add(key);
@@ -4770,12 +4812,12 @@ await set(ref(db, 'matches/' + matchId), {
       ok.onclick = async () => {
         ok.disabled = true; no.disabled = true;
         toast.remove();
-        try { const id = await kcAcceptInvite(user, fromUid, info); if (id) openMatch(user, id); } catch (e) { console.error('申し込みを受けられませんでした', e); }
+        try { const id = await kcAcceptInvite(user, fromUid, info, invKey); if (id) openMatch(user, id); } catch (e) { console.error('申し込みを受けられませんでした', e); }
       };
       no.onclick = async () => {
         ok.disabled = true; no.disabled = true;
         toast.remove();
-        try { await kcDeclineInvite(user, fromUid); } catch (e) {}
+        try { await kcDeclineInvite(user, invKey); } catch (e) {}
       };
       toast.appendChild(txt); toast.appendChild(ok); toast.appendChild(no);
       box.appendChild(toast);
@@ -4791,7 +4833,9 @@ await set(ref(db, 'matches/' + matchId), {
     try { kcUpdateInviteToasts(user, data); } catch (e) {}
     if (!data) { box.style.display = 'none'; return; }
     box.style.display = 'block';
-    Object.entries(data).forEach(([fromUid, info]) => {
+    Object.entries(data).forEach(([invKey, info]) => {
+      if (!info) return;
+      const fromUid = kcInviteFrom(invKey, info);
       const row = document.createElement('div');
       row.className = 'list-item';
       const label = document.createElement('span');
@@ -4800,11 +4844,11 @@ await set(ref(db, 'matches/' + matchId), {
 
       const acceptBtn = document.createElement('button');
       acceptBtn.textContent = LANG === 'ja' ? '受ける' : 'Accept';
-      acceptBtn.onclick = () => kcAcceptInvite(user, fromUid, info);
+      acceptBtn.onclick = () => kcAcceptInvite(user, fromUid, info, invKey);
       const declineBtn = document.createElement('button');
       declineBtn.textContent = LANG === 'ja' ? '断る' : 'Decline';
       declineBtn.style.background = '#a0785a';
-      declineBtn.onclick = () => kcDeclineInvite(user, fromUid);
+      declineBtn.onclick = () => kcDeclineInvite(user, invKey);
 
       btnGroup.appendChild(acceptBtn);
       btnGroup.appendChild(declineBtn);
