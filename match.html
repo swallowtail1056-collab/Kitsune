@@ -936,10 +936,10 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
       isPromo = chessObj.moves({ square: from, verbose: true }).some(mv => mv.to === to && mv.promotion);
     } catch (e) {}
     if (!isPromo) return Promise.resolve('q');
-    return kcPromoDialog(color);
+    return kcPromoDialog(color, !!(chessObj && chessObj.kcVar === 'anti'));
   }
   // 昇格する駒を選ぶ画面（プレムーブのときも使う）。キャンセルしたら null
-  function kcPromoDialog(color) {
+  function kcPromoDialog(color, withKing) {
     return new Promise((resolve) => {
       const ov = document.createElement('div');
       ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;';
@@ -952,7 +952,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:8px;justify-content:center;';
       const done = (v) => { ov.remove(); resolve(v); };
-      [['q','Queen','クイーン'],['r','Rook','ルーク'],['b','Bishop','ビショップ'],['n','Knight','ナイト']].forEach(([k,en,ja]) => {
+      [['q','Queen','クイーン'],['r','Rook','ルーク'],['b','Bishop','ビショップ'],['n','Knight','ナイト']].concat(withKing ? [['k','King','キング']] : []).forEach(([k,en,ja]) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.style.cssText = 'width:68px;padding:6px 2px;border:2px solid #e6d5bd;border-radius:12px;background:#fff;cursor:pointer;font-family:inherit;font-size:0.75rem;color:#3b2a1e;';
@@ -2076,8 +2076,8 @@ applyBoardTheme();
   // 👑 King of the Hill：キングが中央の4マスに着いたら勝ち
   const KC_KOTH_SQ = ['d4', 'd5', 'e4', 'e5'];
   function kcKothWinMove(mv) { return !!mv && mv.piece === 'k' && KC_KOTH_SQ.indexOf(mv.to) !== -1; }
-  function kcIsVariant(v) { return v === 'koth' || v === '3check' || v === 'c960' || v === 'rk'; }
-  function kcVariantTag(v, ja) { return v === 'koth' ? '👑 King of the Hill' : v === '3check' ? (ja ? '⚡ スリーチェック' : '⚡ Three-check') : v === 'c960' ? '🎲 Chess960' : v === 'rk' ? (ja ? '🏁 レーシングキングズ' : '🏁 Racing Kings') : ''; }
+  function kcIsVariant(v) { return v === 'koth' || v === '3check' || v === 'c960' || v === 'rk' || v === 'atomic' || v === 'anti' || v === 'horde'; }
+  function kcVariantTag(v, ja) { return v === 'koth' ? '👑 King of the Hill' : v === '3check' ? (ja ? '⚡ スリーチェック' : '⚡ Three-check') : v === 'c960' ? '🎲 Chess960' : v === 'rk' ? (ja ? '🏁 レーシングキングズ' : '🏁 Racing Kings') : v === 'atomic' ? (ja ? '💥 アトミック' : '💥 Atomic') : v === 'anti' ? (ja ? '🙃 アンチチェス' : '🙃 Antichess') : v === 'horde' ? (ja ? '🐜 ホード' : '🐜 Horde') : ''; }
   // 🏁 レーシングキングズ：ポーンなし。チェックをかける手は指せない。自分のキングを先に8段目に着けたら勝ち
   // （白が先に着いたら、黒はあと1手だけ指せる。そこで黒も着いたら引き分け）
   const KC_RK_START = '8/8/8/8/8/8/krbnNBRK/qrbnNBRQ w - - 0 1';
@@ -2120,7 +2120,385 @@ applyBoardTheme();
     g.kcRK = true;
     return g;
   }
-  function kcVariantChess(m, fen) { const g = new Chess(fen === undefined ? kcStartFen(m) : fen); return (m && m.variant === 'rk') ? kcWrapRK(g) : g; }
+  // 💥 アトミック・🙃 アンチチェス・🐜 ホード 用の盤（chess.js と同じ使い方ができる小さな仕組み）
+  // atomic：駒を取ると、そのマスと周り8マスの駒（ポーン以外）が消える。相手のキングを消したら勝ち
+  // anti：取れる駒があれば必ず取る。チェックはない。駒が全部なくなるか、指せる手がなくなったら勝ち
+  // horde：白はポーンだけ（キングなし）。黒は白の駒を全部取ったら勝ち。白は黒をチェックメイトしたら勝ち
+  const KC_HORDE_START = 'rnbqkbnr/pppppppp/8/1PP2PP1/PPPPPPPP/PPPPPPPP/PPPPPPPP/PPPPPPPP w kq - 0 1';
+  function KcVarGame(variant, fen) {
+    const V = variant;
+    const FILES = 'abcdefgh';
+    let B, turn, cast, ep, half, full;
+    const hist = [];
+    const sqName = (i) => FILES[i & 7] + (8 - (i >> 3));
+    const sqIdx = (s) => (8 - parseInt(s[1], 10)) * 8 + FILES.indexOf(s[0]);
+    const colorOf = (p) => p ? (p === p.toUpperCase() ? 'w' : 'b') : null;
+    const typeOf = (p) => p ? p.toLowerCase() : null;
+    function load(f) {
+      const parts = (f || (V === 'horde' ? KC_HORDE_START : 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')).trim().split(/\s+/);
+      B = new Array(64).fill(null);
+      let i = 0;
+      for (const ch of parts[0]) {
+        if (ch === '/') continue;
+        if (/\d/.test(ch)) i += parseInt(ch, 10); else B[i++] = ch;
+      }
+      turn = parts[1] || 'w';
+      cast = (V === 'anti') ? '' : ((parts[2] && parts[2] !== '-') ? parts[2] : '');
+      ep = (parts[3] && parts[3] !== '-') ? sqIdx(parts[3]) : -1;
+      half = parseInt(parts[4] || '0', 10) || 0;
+      full = parseInt(parts[5] || '1', 10) || 1;
+    }
+    load(fen);
+    function fenStr() {
+      let s = '';
+      for (let r = 0; r < 8; r++) {
+        let e = 0;
+        for (let c = 0; c < 8; c++) { const p = B[r * 8 + c]; if (!p) e++; else { if (e) { s += e; e = 0; } s += p; } }
+        if (e) s += e;
+        if (r < 7) s += '/';
+      }
+      return s + ' ' + turn + ' ' + (cast || '-') + ' ' + (ep >= 0 ? sqName(ep) : '-') + ' ' + half + ' ' + full;
+    }
+    const kingSq = (c) => B.findIndex(p => p === (c === 'w' ? 'K' : 'k'));
+    const ND = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+    const KD = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+    const BD = [[-1, -1], [-1, 1], [1, -1], [1, 1]], RD = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const at = (r, c) => (r < 0 || r > 7 || c < 0 || c > 7) ? undefined : B[r * 8 + c];
+    // マス sq が、色 by の駒（キングは含めるか選べる）に取られる位置にあるか
+    function attacked(sq, by, withKing) {
+      const r = sq >> 3, c = sq & 7;
+      const P = (t) => by === 'w' ? t.toUpperCase() : t;
+      const pr = by === 'w' ? r + 1 : r - 1;
+      if (at(pr, c - 1) === P('p') || at(pr, c + 1) === P('p')) return true;
+      for (const [dr, dc] of ND) if (at(r + dr, c + dc) === P('n')) return true;
+      if (withKing) for (const [dr, dc] of KD) if (at(r + dr, c + dc) === P('k')) return true;
+      for (const [dirs, a, b] of [[BD, 'b', 'q'], [RD, 'r', 'q']]) {
+        for (const [dr, dc] of dirs) {
+          let rr = r + dr, cc = c + dc;
+          while (true) {
+            const x = at(rr, cc);
+            if (x === undefined) break;
+            if (x) { if (x === P(a) || x === P(b)) return true; break; }
+            rr += dr; cc += dc;
+          }
+        }
+      }
+      return false;
+    }
+    const adjacent = (a, b) => a >= 0 && b >= 0 && Math.max(Math.abs((a >> 3) - (b >> 3)), Math.abs((a & 7) - (b & 7))) === 1;
+    // 色 c のキングがチェックされているか（バリアントごとのルールで）
+    function inCheck(c) {
+      if (V === 'anti') return false;
+      const k = kingSq(c);
+      if (k < 0) return false;
+      const o = c === 'w' ? 'b' : 'w';
+      if (V === 'atomic') { if (adjacent(k, kingSq(o))) return false; return attacked(k, o, false); }
+      return attacked(k, o, true);
+    }
+    // ルールを気にしない手（キャスリングも含む）
+    function pseudo() {
+      const out = [];
+      const me = turn, op = me === 'w' ? 'b' : 'w';
+      const add = (from, to, flags, promo) => {
+        const p = B[from];
+        const cap = flags.indexOf('e') !== -1 ? (me === 'w' ? 'p' : 'p') : (B[to] ? typeOf(B[to]) : undefined);
+        const proms = promo ? (V === 'anti' ? ['q', 'r', 'b', 'n', 'k'] : ['q', 'r', 'b', 'n']) : [undefined];
+        for (const pp of proms) out.push({ color: me, from: sqName(from), to: sqName(to), piece: typeOf(p), captured: cap, promotion: pp, flags: flags + (pp ? 'p' : ''), _f: from, _t: to });
+      };
+      for (let i = 0; i < 64; i++) {
+        const p = B[i];
+        if (!p || colorOf(p) !== me) continue;
+        const t = typeOf(p), r = i >> 3, c = i & 7;
+        if (t === 'p') {
+          const d = me === 'w' ? -1 : 1, last = me === 'w' ? 0 : 7;
+          const r1 = r + d;
+          if (r1 >= 0 && r1 <= 7) {
+            if (!B[r1 * 8 + c]) {
+              add(i, r1 * 8 + c, 'n', r1 === last);
+              const startRanks = me === 'w' ? (V === 'horde' ? [6, 7] : [6]) : [1];
+              const r2 = r + 2 * d;
+              if (startRanks.indexOf(r) !== -1 && r2 >= 0 && r2 <= 7 && !B[r2 * 8 + c]) add(i, r2 * 8 + c, 'b', false);
+            }
+            for (const dc of [-1, 1]) {
+              const cc = c + dc;
+              if (cc < 0 || cc > 7) continue;
+              const ti = r1 * 8 + cc;
+              if (B[ti] && colorOf(B[ti]) === op) add(i, ti, 'c', r1 === last);
+              else if (ti === ep) add(i, ti, 'e', false);
+            }
+          }
+        } else if (t === 'n' || t === 'k') {
+          for (const [dr, dc] of (t === 'n' ? ND : KD)) {
+            const x = at(r + dr, c + dc);
+            if (x === undefined) continue;
+            const ti = (r + dr) * 8 + c + dc;
+            if (!x) add(i, ti, 'n');
+            else if (colorOf(x) === op && !(V === 'atomic' && t === 'k')) add(i, ti, 'c');
+          }
+        } else {
+          const dirs = t === 'b' ? BD : t === 'r' ? RD : BD.concat(RD);
+          for (const [dr, dc] of dirs) {
+            let rr = r + dr, cc = c + dc;
+            while (true) {
+              const x = at(rr, cc);
+              if (x === undefined) break;
+              const ti = rr * 8 + cc;
+              if (!x) add(i, ti, 'n');
+              else { if (colorOf(x) === op) add(i, ti, 'c'); break; }
+              rr += dr; cc += dc;
+            }
+          }
+        }
+      }
+      // キャスリング（ふつうのチェスと同じ配置のときだけ）
+      if (V !== 'anti') {
+        const k = kingSq(me);
+        const home = me === 'w' ? 60 : 4;
+        if (k === home && !inCheck(me)) {
+          const R = me === 'w' ? 'R' : 'r';
+          const safe = (s) => {
+            if (V === 'atomic') { if (adjacent(s, kingSq(op))) return true; return !attacked(s, op, false); }
+            return !attacked(s, op, true);
+          };
+          if (cast.indexOf(me === 'w' ? 'K' : 'k') !== -1 && B[home + 3] === R && !B[home + 1] && !B[home + 2] && safe(home + 1) && safe(home + 2)) add(home, home + 2, 'k');
+          if (cast.indexOf(me === 'w' ? 'Q' : 'q') !== -1 && B[home - 4] === R && !B[home - 1] && !B[home - 2] && !B[home - 3] && safe(home - 1) && safe(home - 2)) add(home, home - 2, 'q');
+        }
+      }
+      return out;
+    }
+    function make(m) {
+      const st = { B: B.slice(), turn, cast, ep, half, full, m };
+      const me = turn, f = m._f, t = m._t;
+      let p = B[f];
+      const capture = m.flags.indexOf('c') !== -1 || m.flags.indexOf('e') !== -1;
+      B[f] = null;
+      if (m.flags.indexOf('e') !== -1) B[t + (me === 'w' ? 8 : -8)] = null;
+      if (m.promotion) p = me === 'w' ? m.promotion.toUpperCase() : m.promotion;
+      B[t] = p;
+      if (m.flags.indexOf('k') !== -1) { B[t - 1] = B[t + 1]; B[t + 1] = null; }
+      if (m.flags.indexOf('q') !== -1) { B[t + 1] = B[t - 2]; B[t - 2] = null; }
+      if (V === 'atomic' && capture) {
+        B[t] = null;
+        const r = t >> 3, c = t & 7;
+        for (const [dr, dc] of KD) { const x = at(r + dr, c + dc); if (x && typeOf(x) !== 'p') B[(r + dr) * 8 + c + dc] = null; }
+      }
+      // キャスリングの権利
+      let cs = cast;
+      const strip = (ch) => { cs = cs.replace(ch, ''); };
+      if (!B[60] || B[60] !== 'K') { strip('K'); strip('Q'); }
+      if (!B[4] || B[4] !== 'k') { strip('k'); strip('q'); }
+      if (B[63] !== 'R') strip('K'); if (B[56] !== 'R') strip('Q');
+      if (B[7] !== 'r') strip('k'); if (B[0] !== 'r') strip('q');
+      cast = cs;
+      ep = -1;
+      if (m.flags.indexOf('b') !== -1 && Math.abs(t - f) === 16) ep = (t + f) / 2;
+      half = (m.piece === 'p' || capture) ? 0 : half + 1;
+      if (me === 'b') full++;
+      turn = me === 'w' ? 'b' : 'w';
+      hist.push(st);
+    }
+    function unmake() { const st = hist.pop(); if (!st) return null; B = st.B; turn = st.turn; cast = st.cast; ep = st.ep; half = st.half; full = st.full; return st.m; }
+    const has = (c) => B.some(p => p && colorOf(p) === c);
+    // 指せる手
+    let cacheF = null, cacheL = null;
+    function legal() {
+      const f = fenStr();
+      if (f === cacheF) return cacheL;
+      const me = turn, op = me === 'w' ? 'b' : 'w';
+      let list = [];
+      if (status() === null) {
+        const ps = pseudo();
+        for (const m of ps) {
+          make(m);
+          let ok;
+          if (V === 'anti') ok = true;
+          else if (V === 'atomic') {
+            if (kingSq(me) < 0) ok = false;
+            else if (kingSq(op) < 0) ok = true;
+            else ok = !inCheck(me);
+          } else ok = (V === 'horde' && me === 'w') ? true : !inCheck(me);
+          unmake();
+          if (ok) list.push(m);
+        }
+        if (V === 'anti' && list.some(m => m.captured)) list = list.filter(m => m.captured);
+      }
+      // 棋譜の書き方（SAN）
+      for (const m of list) m.san = sanOf(m, list);
+      cacheF = f; cacheL = list;
+      return list;
+    }
+    function sanOf(m, list) {
+      let s;
+      if (m.flags.indexOf('k') !== -1) s = 'O-O';
+      else if (m.flags.indexOf('q') !== -1) s = 'O-O-O';
+      else {
+        const P = m.piece.toUpperCase();
+        if (m.piece === 'p') s = (m.captured ? m.from[0] + 'x' : '') + m.to + (m.promotion ? '=' + m.promotion.toUpperCase() : '');
+        else {
+          const same = list.filter(x => x !== m && x.piece === m.piece && x.to === m.to && x.from !== m.from);
+          let dis = '';
+          if (same.length) {
+            if (!same.some(x => x.from[0] === m.from[0])) dis = m.from[0];
+            else if (!same.some(x => x.from[1] === m.from[1])) dis = m.from[1];
+            else dis = m.from;
+          }
+          s = P + dis + (m.captured ? 'x' : '') + m.to;
+        }
+      }
+      make(m);
+      const st = status(), op = turn;
+      let suf = '';
+      if (st && st !== 'draw' && V !== 'anti' && (st !== op)) suf = (V === 'atomic' && kingSq(op) < 0) ? '' : '#';
+      else if (inCheck(op)) suf = '+';
+      unmake();
+      return s + suf;
+    }
+    // 駒が足りなくて、その色がもう勝てないか（両方とも勝てなければ引き分け）
+    const isLight = (i) => (((i & 7) + (7 - (i >> 3))) % 2) === 1;
+    function noWin(c) {
+      const o = c === 'w' ? 'b' : 'w';
+      const all = []; for (let i = 0; i < 64; i++) if (B[i]) all.push(i);
+      const mine = all.filter(i => colorOf(B[i]) === c), theirs = all.filter(i => colorOf(B[i]) === o);
+      const T = (i) => typeOf(B[i]);
+      if (V === 'atomic') {
+        if (!theirs.some(i => T(i) === 'k')) return false;
+        if (!mine.some(i => T(i) !== 'k')) return true;
+        if (theirs.some(i => T(i) !== 'k')) {
+          if (all.every(i => T(i) === 'b' || T(i) === 'k')) {
+            const wb = all.filter(i => T(i) === 'b' && colorOf(B[i]) === 'w'), bb = all.filter(i => T(i) === 'b' && colorOf(B[i]) === 'b');
+            if (!wb.some(i => !isLight(i))) return !bb.some(i => isLight(i));
+            if (!wb.some(i => isLight(i))) return !bb.some(i => !isLight(i));
+          }
+          return false;
+        }
+        if (all.some(i => T(i) === 'q' || T(i) === 'p')) return false;
+        const minors = all.filter(i => T(i) === 'n' || T(i) === 'b' || T(i) === 'r');
+        if (minors.length === 1) return true;
+        if (all.every(i => T(i) === 'n' || T(i) === 'k')) return all.filter(i => T(i) === 'n').length <= 2;
+        return false;
+      }
+      if (V === 'anti') {
+        if (!mine.length) return false;
+        if (!theirs.length) return true;
+        if (all.every(i => T(i) === 'b')) {
+          const someL = mine.some(isLight), someD = mine.some(i => !isLight(i));
+          const tAllD = !theirs.some(isLight), tAllL = !theirs.some(i => !isLight(i));
+          return (someL && tAllD) || (someD && tAllL);
+        }
+        if (all.every(i => T(i) === 'n') && all.length === 2) {
+          const x = (turn === c) !== (all.some(i => colorOf(B[i]) === 'w' && isLight(i))) !== (all.some(i => colorOf(B[i]) === 'b' && !isLight(i)));
+          return !!x;
+        }
+        return false;
+      }
+      return false;
+    }
+    // 'w' | 'b'（勝った色）| 'draw' | null（まだ続く）
+    function status() {
+      const me = turn, op = me === 'w' ? 'b' : 'w';
+      if (V === 'atomic') {
+        if (kingSq(me) < 0) return op;
+        if (kingSq(op) < 0) return me;
+      }
+      if (V === 'anti') { if (!has(me)) return me; }
+      if (V === 'horde') { if (!has('w')) return 'b'; }
+      if ((V === 'atomic' || V === 'anti') && noWin('w') && noWin('b')) return 'draw';
+      if (half >= 150) return 'draw';
+      // 指せる手がないとき
+      const ps = pseudo();
+      let any = false;
+      for (const m of ps) {
+        make(m);
+        let ok;
+        if (V === 'anti') ok = true;
+        else if (V === 'atomic') ok = kingSq(me) >= 0 && (kingSq(op) < 0 || !inCheck(me));
+        else ok = (V === 'horde' && me === 'w') ? true : !inCheck(me);
+        unmake();
+        if (ok) { any = true; break; }
+      }
+      if (any) return null;
+      if (V === 'anti') return me;
+      if (inCheck(me)) return op;
+      return 'draw';
+    }
+    const g = {
+      kcVar: V,
+      fen: () => fenStr(),
+      turn: () => turn,
+      moves: (o) => {
+        let list = legal();
+        if (o && o.square) list = list.filter(x => x.from === o.square);
+        return (o && o.verbose) ? list.map(x => ({ color: x.color, from: x.from, to: x.to, piece: x.piece, captured: x.captured, promotion: x.promotion, flags: x.flags, san: x.san })) : list.map(x => x.san);
+      },
+      move: (mv) => {
+        const list = legal();
+        let m = null;
+        if (typeof mv === 'string') { const s = mv.replace(/[+#!?]+$/, ''); m = list.find(x => x.san.replace(/[+#]+$/, '') === s) || null; }
+        else if (mv) m = list.find(x => x.from === mv.from && x.to === mv.to && (!x.promotion || x.promotion === (mv.promotion ? String(mv.promotion).toLowerCase() : 'q'))) || null;
+        if (!m) return null;
+        const res = { color: m.color, from: m.from, to: m.to, piece: m.piece, captured: m.captured, promotion: m.promotion, flags: m.flags, san: m.san };
+        make(m);
+        hist[hist.length - 1].res = res;
+        return res;
+      },
+      undo: () => { const st = hist[hist.length - 1]; if (!st) return null; unmake(); return st.res || null; },
+      board: () => { const out = []; for (let r = 0; r < 8; r++) { const row = []; for (let c = 0; c < 8; c++) { const p = B[r * 8 + c]; row.push(p ? { type: typeOf(p), color: colorOf(p) } : null); } out.push(row); } return out; },
+      get: (s) => { const p = B[sqIdx(s)]; return p ? { type: typeOf(p), color: colorOf(p) } : null; },
+      history: (o) => { const h = hist.map(x => x.res).filter(Boolean); return (o && o.verbose) ? h.map(x => Object.assign({}, x)) : h.map(x => x.san); },
+      in_check: () => inCheck(turn),
+      in_checkmate: () => false,
+      in_stalemate: () => false,
+      in_draw: () => false,
+      insufficient_material: () => false,
+      in_threefold_repetition: () => false,
+      game_over: () => status() !== null,
+      kcStatus: () => status()
+    };
+    return g;
+  }
+  const KC_ENGINE_VARS = ['atomic', 'anti', 'horde'];
+  function kcIsEngineVar(v) { return KC_ENGINE_VARS.indexOf(v) !== -1; }
+  // 💥🙃🐜 の終局：勝った色と理由（まだ続くときは null）
+  function kcVarOutcome(g) {
+    if (!g || !g.kcVar || !g.kcStatus) return null;
+    const st = g.kcStatus();
+    if (!st) return null;
+    if (st === 'draw') return { draw: true };
+    const loser = st === 'w' ? 'b' : 'w';
+    const b = g.board().flat().filter(Boolean);
+    let why = 'mate';
+    if (g.kcVar === 'atomic') why = b.some(x => x.type === 'k' && x.color === loser) ? 'mate' : 'explode';
+    else if (g.kcVar === 'anti') why = b.some(x => x.color === st) ? 'nomoves' : 'nopieces';
+    else if (g.kcVar === 'horde') why = (st === 'b' && !b.some(x => x.color === 'w')) ? 'captured' : 'mate';
+    return { winner: st, why };
+  }
+  function kcVarPatch(g) {
+    const o = kcVarOutcome(g);
+    if (!o) return null;
+    return o.draw ? { status: 'draw_agreed', varDraw: true } : { status: 'resigned', winner: o.winner, varWin: true, varWhy: o.why };
+  }
+  // 終局の短い理由（バッジや結果の一覧用）
+  function kcVarWhyShort(m, ja) {
+    const w = m && m.varWhy;
+    if (w === 'explode') return ja ? '💥 キングが爆発' : '💥 King exploded';
+    if (w === 'nopieces') return ja ? '🙃 駒がなくなった' : '🙃 Lost all pieces';
+    if (w === 'nomoves') return ja ? '🙃 指す手がない' : '🙃 No moves left';
+    if (w === 'captured') return ja ? '🐜 ポーンを全部取った' : '🐜 Horde captured';
+    return ja ? 'チェックメイト' : 'Checkmate';
+  }
+  // 終局のメッセージ（自分が勝ったか負けたか）
+  function kcVarEndText(m, iWon) {
+    const ja = LANG === 'ja', w = m.varWhy;
+    if (w === 'explode') return iWon ? (ja ? '💥 相手のキングを爆発させました！あなたの勝ちです！' : "💥 You blew up your opponent's king. You won!") : (ja ? '💥 キングが爆発しました。負けです。' : '💥 Your king was blown up. You lost.');
+    if (w === 'nopieces') return iWon ? (ja ? '🙃 駒が全部なくなりました！あなたの勝ちです！' : '🙃 You lost all your pieces. You won!') : (ja ? '🙃 相手の駒が全部なくなりました。負けです。' : '🙃 Your opponent lost all their pieces. You lost.');
+    if (w === 'nomoves') return iWon ? (ja ? '🙃 指せる手がなくなりました！あなたの勝ちです！' : '🙃 You have no moves left. You won!') : (ja ? '🙃 相手が指せる手がなくなりました。負けです。' : '🙃 Your opponent has no moves left. You lost.');
+    if (w === 'captured') return iWon ? (ja ? '🐜 白のポーンを全部取りました！あなたの勝ちです！' : "🐜 You captured the whole horde. You won!") : (ja ? '🐜 ポーンを全部取られました。負けです。' : '🐜 Your whole horde was captured. You lost.');
+    return iWon ? (ja ? 'チェックメイト！あなたの勝ちです！' : 'Checkmate. You won!') : (ja ? 'チェックメイトされました。負けです。' : 'You were checkmated. You lost.');
+  }
+  function kcVariantChess(m, fen) {
+    if (m && kcIsEngineVar(m.variant)) return KcVarGame(m.variant, fen === undefined ? kcStartFen(m) : fen);
+    const g = new Chess(fen === undefined ? kcStartFen(m) : fen); return (m && m.variant === 'rk') ? kcWrapRK(g) : g;
+  }
   // 🎲 Chess960：最初の局面（対局データに startFen があればそこから、なければふつうの最初の局面）
   function kcStartFen(m) { return (m && m.startFen) ? m.startFen : undefined; }
   // 🎲 この端末の chess.js が Chess960 に対応しているか（外のサーバーの古い chess.js だと対応していない）
@@ -2128,6 +2506,16 @@ applyBoardTheme();
   // 対局の局面を読む。読めなかったとき（キングがいない空の盤になったとき）は、指した手から作り直す。
   // それでも読めないときは「終局ではない」扱いにする（空の盤を「ステイルメイト＝引き分け」とまちがえないため）
   function kcLoadGame(m) {
+    if (m && kcIsEngineVar(m.variant)) {
+      // 💥🙃🐜 は、最初の局面から指した手をたどって作る（元に戻す・振り返りのため）。たどれなければ今の局面から
+      try {
+        const g = KcVarGame(m.variant, kcStartFen(m));
+        let good = true;
+        for (const mv of (m.moves || [])) { if (!g.move(mv.san)) { good = false; break; } }
+        if (good && !(m.fen && g.fen().split(' ')[0] !== String(m.fen).split(' ')[0])) return g;
+      } catch (e) {}
+      try { return KcVarGame(m.variant, m.fen); } catch (e) {}
+    }
     const ok = (g) => { try { const b = g.fen().split(' ')[0]; return b.indexOf('K') !== -1 && b.indexOf('k') !== -1; } catch (e) { return false; } };
     const wrapV = (g) => (m && m.variant === 'rk') ? kcWrapRK(g) : g;
     try { const g = new Chess(m && m.fen); if (ok(g)) return wrapV(g); } catch (e) {}
@@ -2208,16 +2596,17 @@ applyBoardTheme();
   // 対局履歴の変わり種マーク（変わり種の記録があればそれ、なければ終わり方から）
   function kcHistVariantMark(h) {
     const v = (h && h.variant) || (h && KC_VARIANT_KEYS_H.indexOf(h.ratingType) !== -1 ? h.ratingType : null);
-    if (v) return { koth: ' 👑', '3check': ' ⚡', c960: ' 🎲', rk: ' 🏁' }[v] || '';
+    if (v) return { koth: ' 👑', '3check': ' ⚡', c960: ' 🎲', rk: ' 🏁', atomic: ' 💥', anti: ' 🙃', horde: ' 🐜' }[v] || '';
     return h.endReason === 'koth' ? ' 👑' : h.endReason === 'threecheck' ? ' ⚡' : h.endReason === 'racing' ? ' 🏁' : '';
   }
-  const KC_VARIANT_KEYS_H = ['koth', '3check', 'c960', 'rk'];
+  const KC_VARIANT_KEYS_H = ['koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde'];
   const END_REASON_LABEL = {
     checkmate: { ja: 'チェックメイト', en: 'Checkmate' },
     resign: { ja: '相手の投了', en: 'Opponent resigned' },
     threecheck: { ja: '3回チェック', en: 'Three checks' },
     koth: { ja: 'キングが中央', en: 'King of the Hill' },
     racing: { ja: 'キングがゴール', en: 'Racing Kings' },
+    variant: { ja: '変わり種のルールで決着', en: 'Variant rule' },
     timeout: { ja: '時間切れ', en: 'Timeout' },
     draw_agreed: { ja: '合意ドロー', en: 'Draw agreed' },
     stalemate: { ja: 'ステイルメイト', en: 'Stalemate' },
@@ -2227,7 +2616,7 @@ applyBoardTheme();
     unknown: { ja: 'その他', en: 'Other' }
   };
   const END_REASON_COLOR = {
-    checkmate: '#e63946', resign: '#f4a259', threecheck: '#e9c46a', koth: '#d4a017', racing: '#2a9d8f', timeout: '#f7d060', draw_agreed: '#8ecae6',
+    checkmate: '#e63946', resign: '#f4a259', threecheck: '#e9c46a', koth: '#d4a017', racing: '#2a9d8f', variant: '#e76f51', timeout: '#f7d060', draw_agreed: '#8ecae6',
     stalemate: '#a3692d', threefold_repetition: '#4caf50', insufficient_material: '#9575cd', fifty_move: '#78909c', unknown: '#666'
   };
 
@@ -2313,7 +2702,8 @@ applyBoardTheme();
   });
 
   const TC_LABELS = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', correspondence: (LANG === 'ja' ? '通信対局' : 'Correspondence'),
-    koth: '👑 King of the Hill', '3check': (LANG === 'ja' ? '⚡ スリーチェック' : '⚡ Three-check'), c960: '🎲 Chess960', rk: (LANG === 'ja' ? '🏁 レーシングキングズ' : '🏁 Racing Kings') };
+    koth: '👑 King of the Hill', '3check': (LANG === 'ja' ? '⚡ スリーチェック' : '⚡ Three-check'), c960: '🎲 Chess960', rk: (LANG === 'ja' ? '🏁 レーシングキングズ' : '🏁 Racing Kings'),
+    atomic: (LANG === 'ja' ? '💥 アトミック' : '💥 Atomic'), anti: (LANG === 'ja' ? '🙃 アンチチェス' : '🙃 Antichess'), horde: (LANG === 'ja' ? '🐜 ホード' : '🐜 Horde') };
   // 通信対局の1手の日数（1・3・7日）。前からある対局は3日
   const KC_DAY_MS = 24 * 60 * 60 * 1000;
   function kcCorrDays(x) { const d = x && Number(x.corrDays); return (d === 1 || d === 3 || d === 7) ? d : 3; }
@@ -3745,19 +4135,43 @@ applyBoardTheme();
       rkLabel.style.cursor = 'pointer';
       rkRow.appendChild(rkCheckbox);
       rkRow.appendChild(rkLabel);
+      // 💥 アトミック・🙃 アンチチェス・🐜 ホード
+      const kcMkVarRow = (id, ja, en) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'font-size:0.75rem;margin-top:4px;display:flex;align-items:center;gap:6px;';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.id = id + '_' + friendUid;
+        const lb = document.createElement('label');
+        lb.htmlFor = cb.id;
+        lb.textContent = LANG === 'ja' ? ja : en;
+        lb.style.cursor = 'pointer';
+        row.appendChild(cb); row.appendChild(lb);
+        return { row, cb };
+      };
+      const atomicV = kcMkVarRow('atomicToggle', '💥 アトミック（駒を取ると周りが爆発・相手のキングを爆発させたら勝ち）', '💥 Atomic (captures explode · blow up the king to win)');
+      const antiV = kcMkVarRow('antiToggle', '🙃 アンチチェス（取れる駒は必ず取る・駒が全部なくなったら勝ち）', '🙃 Antichess (captures are forced · lose all your pieces to win)');
+      const hordeV = kcMkVarRow('hordeToggle', '🐜 ホード（白はポーン36個の大群・黒は全部取れば勝ち）', '🐜 Horde (White is a horde of 36 pawns · Black wins by capturing them all)');
+      const atomicCheckbox = atomicV.cb, antiCheckbox = antiV.cb, hordeCheckbox = hordeV.cb;
       const kcVarSync = (src) => {
-        const all = [kothCheckbox, threeCheckbox, c960Checkbox, rkCheckbox];
+        const all = [kothCheckbox, threeCheckbox, c960Checkbox, rkCheckbox, atomicCheckbox, antiCheckbox, hordeCheckbox];
         if (src && src.checked) all.forEach(cb => { if (cb !== src) cb.checked = false; });
       };
       kothCheckbox.onchange = () => kcVarSync(kothCheckbox);
       threeCheckbox.onchange = () => kcVarSync(threeCheckbox);
       c960Checkbox.onchange = () => kcVarSync(c960Checkbox);
       rkCheckbox.onchange = () => kcVarSync(rkCheckbox);
+      atomicCheckbox.onchange = () => kcVarSync(atomicCheckbox);
+      antiCheckbox.onchange = () => kcVarSync(antiCheckbox);
+      hordeCheckbox.onchange = () => kcVarSync(hordeCheckbox);
       threeRow.appendChild(threeCheckbox);
       threeRow.appendChild(threeLabel);
       tcPanel.appendChild(threeRow);
       tcPanel.appendChild(c960Row);
       tcPanel.appendChild(rkRow);
+      tcPanel.appendChild(atomicV.row);
+      tcPanel.appendChild(antiV.row);
+      tcPanel.appendChild(hordeV.row);
 
       const fixedRowLabel = document.createElement('div');
       fixedRowLabel.style.cssText = 'font-size:0.75rem;color:var(--text-muted);margin-top:4px;';
@@ -3787,7 +4201,7 @@ applyBoardTheme();
             username: myName, sentAt: Date.now(), timeControl: opt.key, fixed: fixed,
             corrDays: opt.key === 'correspondence' ? (opt.days || 3) : null,
             rated: ratedCheckbox.checked, // 変わり種もレートあり・なしを選べる（レートは変わり種ごとに別）
-            variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : (c960Checkbox.checked ? 'c960' : (rkCheckbox.checked ? 'rk' : null)))
+            variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : (c960Checkbox.checked ? 'c960' : (rkCheckbox.checked ? 'rk' : (atomicCheckbox.checked ? 'atomic' : (antiCheckbox.checked ? 'anti' : (hordeCheckbox.checked ? 'horde' : null))))))
           });
         } catch (err) {
           // 送れなかったときは、だまらずに理由を出す
@@ -4160,7 +4574,7 @@ await set(ref(db, 'matches/' + matchId), {
   function kcTcLabel(tc) { if (kcIsVariant(tc)) return kcVariantTag(tc, LANG === 'ja'); return tc === 'correspondence' ? (LANG === 'ja' ? '通信対局' : 'Correspondence') : (tc.charAt(0).toUpperCase() + tc.slice(1)); }
   // 変わり種の対局は、持ち時間に関係なく、その変わり種専用のレート（例：rk）を使う
   function kcRatingKey(m) { return (m && kcIsVariant(m.variant)) ? m.variant : ((m && m.timeControl) || 'rapid'); }
-  const KC_VARIANT_KEYS = ['koth', '3check', 'c960', 'rk'];
+  const KC_VARIANT_KEYS = ['koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde'];
   function kcTcGames(p, tc) { const s = (p && p.tcStats && p.tcStats[tc]) || {}; return (s.wins || 0) + (s.losses || 0) + (s.draws || 0); }
   function kcRatingOf(p, tc) {
     if (p && p.ratings && typeof p.ratings[tc] === 'number') return p.ratings[tc];
@@ -4283,7 +4697,7 @@ await set(ref(db, 'matches/' + matchId), {
     const corrDays = isCorrespondence ? kcCorrDays(info) : null;
     const baseMs = isCorrespondence ? corrDays * KC_DAY_MS : TC_MS[timeControl].base;
     const incMs = info.fixed ? 0 : TC_MS[timeControl].inc;
-    const startFen960 = info.variant === 'c960' ? kcRandom960Fen() : info.variant === 'rk' ? KC_RK_START : null;
+    const startFen960 = info.variant === 'c960' ? kcRandom960Fen() : info.variant === 'rk' ? KC_RK_START : info.variant === 'horde' ? KC_HORDE_START : null;
     await set(ref(db, 'matches/' + matchId), {
       white: iAmWhite ? user.uid : fromUid,
       black: iAmWhite ? fromUid : user.uid,
@@ -4381,7 +4795,7 @@ await set(ref(db, 'matches/' + matchId), {
       const row = document.createElement('div');
       row.className = 'list-item';
       const label = document.createElement('span');
-      label.textContent = info.username + (info.variant === 'koth' ? ' 👑' : info.variant === '3check' ? ' ⚡' : info.variant === 'c960' ? ' 🎲' : info.variant === 'rk' ? ' 🏁' : '') + (info.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '');
+      label.textContent = info.username + (info.variant === 'koth' ? ' 👑' : info.variant === '3check' ? ' ⚡' : info.variant === 'c960' ? ' 🎲' : info.variant === 'rk' ? ' 🏁' : info.variant === 'atomic' ? ' 💥' : info.variant === 'anti' ? ' 🙃' : info.variant === 'horde' ? ' 🐜' : '') + (info.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '');
       const btnGroup = document.createElement('span');
 
       const acceptBtn = document.createElement('button');
@@ -4415,6 +4829,7 @@ await set(ref(db, 'matches/' + matchId), {
     // 局面の情報がこわれていても、一覧が全部消えないように最初の局面で表示する
     let thumbChess;
     try { thumbChess = new Chess(typeof fen === 'string' && fen ? fen : undefined); } catch (e) { thumbChess = new Chess(); }
+    try { if (typeof fen === 'string' && fen && thumbChess.fen().split(' ')[0] !== fen.split(' ')[0]) thumbChess = KcVarGame('atomic', fen); } catch (e) {}
     const boardArray = thumbChess.board();
     const files = ['a','b','c','d','e','f','g','h'];
     const order = [...Array(8).keys()];
@@ -4562,11 +4977,13 @@ await set(ref(db, 'matches/' + matchId), {
     if (st === 'timeout') { res = m.winner === myC ? 1 : 0; why = ja ? '時間切れ' : 'on time'; }
     else if (st === 'resigned') {
       res = m.winner === myC ? 1 : 0;
-      why = m.rkWin ? (ja ? 'キングがゴール' : 'king reached the last rank') : m.kothWin ? (ja ? 'キング・オブ・ザ・ヒル' : 'King of the Hill') : m.threeWin ? (ja ? '3チェック' : '3 checks') : (ja ? '投了' : 'by resignation');
+      why = m.varWin ? kcVarWhyShort(m, ja) : m.rkWin ? (ja ? 'キングがゴール' : 'king reached the last rank') : m.kothWin ? (ja ? 'キング・オブ・ザ・ヒル' : 'King of the Hill') : m.threeWin ? (ja ? '3チェック' : '3 checks') : (ja ? '投了' : 'by resignation');
     }
-    else if (st === 'draw_agreed') { res = 0.5; why = m.rkDraw ? (ja ? '両方のキングがゴール' : 'both kings reached the last rank') : (ja ? '合意' : 'by agreement'); }
+    else if (st === 'draw_agreed') { res = 0.5; why = m.varDraw ? (ja ? '引き分け' : 'draw') : m.rkDraw ? (ja ? '両方のキングがゴール' : 'both kings reached the last rank') : (ja ? '合意' : 'by agreement'); }
     else if (gc && gc.game_over()) {
-      if (gc.in_checkmate()) { res = (m.turn === 'w' ? 'b' : 'w') === myC ? 1 : 0; why = ja ? 'チェックメイト' : 'checkmate'; }
+      const vo = gc.kcVar ? kcVarOutcome(gc) : null;
+      if (vo) { res = vo.draw ? 0.5 : (vo.winner === myC ? 1 : 0); why = vo.draw ? (ja ? '引き分け' : 'draw') : kcVarWhyShort({ varWhy: vo.why }, ja); }
+      else if (gc.in_checkmate()) { res = (m.turn === 'w' ? 'b' : 'w') === myC ? 1 : 0; why = ja ? 'チェックメイト' : 'checkmate'; }
       else { res = 0.5; why = gc.in_stalemate() ? (ja ? 'ステイルメイト' : 'stalemate') : gc.in_threefold_repetition() ? (ja ? '3回同じ局面' : 'repetition') : gc.insufficient_material() ? (ja ? '駒不足' : 'insufficient material') : (ja ? '50手ルール' : '50-move rule'); }
     }
     if (res === null) return { text: ja ? '終局' : 'Finished', color: '' };
@@ -4591,14 +5008,16 @@ await set(ref(db, 'matches/' + matchId), {
       await applyEloIfNeeded(matchId, m, user, wonByTimeout ? 1 : 0, 'timeout');
     } else if (m.status === 'resigned') {
       const iWonByResign = m.winner === myColor;
-      await applyEloIfNeeded(matchId, m, user, iWonByResign ? 1 : 0, m.threeWin ? 'threecheck' : m.kothWin ? 'koth' : m.rkWin ? 'racing' : 'resign');
+      await applyEloIfNeeded(matchId, m, user, iWonByResign ? 1 : 0, m.varWin ? 'variant' : m.threeWin ? 'threecheck' : m.kothWin ? 'koth' : m.rkWin ? 'racing' : 'resign');
     } else if (m.status === 'draw_agreed') {
-      await applyEloIfNeeded(matchId, m, user, 0.5, m.rkDraw ? 'racing' : 'draw_agreed');
+      await applyEloIfNeeded(matchId, m, user, 0.5, m.varDraw ? 'variant' : m.rkDraw ? 'racing' : 'draw_agreed');
     } else if (m.status === 'active') {
       try {
         const gc = kcLoadGame(m);
         if (gc.game_over()) {
-          if (gc.in_checkmate()) {
+          const vo = gc.kcVar ? kcVarOutcome(gc) : null;
+          if (vo) { await applyEloIfNeeded(matchId, m, user, vo.draw ? 0.5 : (vo.winner === myColor ? 1 : 0), 'variant'); }
+          else if (gc.in_checkmate()) {
             const winnerColor = m.turn === 'w' ? 'b' : 'w';
             const iWon = winnerColor === myColor;
             await applyEloIfNeeded(matchId, m, user, iWon ? 1 : 0, 'checkmate');
@@ -5048,6 +5467,9 @@ const PIECE_IMG = {
     if (m.variant === 'koth') tags.push(['Variant', 'King of the Hill']);
     if (m.variant === 'rk') { tags.push(['Variant', 'Racing Kings']); tags.push(['SetUp', '1']); tags.push(['FEN', m.startFen || KC_RK_START]); }
     if (m.variant === '3check') tags.push(['Variant', 'Three-check']);
+    if (m.variant === 'atomic') tags.push(['Variant', 'Atomic']);
+    if (m.variant === 'anti') tags.push(['Variant', 'Antichess']);
+    if (m.variant === 'horde') { tags.push(['Variant', 'Horde']); tags.push(['SetUp', '1']); tags.push(['FEN', m.startFen || KC_HORDE_START]); }
     if (m.variant === 'c960') { tags.push(['Variant', 'Chess960']); if (m.startFen) { tags.push(['SetUp', '1']); tags.push(['FEN', m.startFen]); } }
     let body = '';
     moves.forEach((san, i) => { body += (i % 2 === 0 ? ((i / 2 + 1) + '. ') : '') + san + ' '; });
@@ -5824,7 +6246,7 @@ const PIECE_IMG = {
     const moves = latestMatchData.moves || [];
     historyIndex = Math.max(0, Math.min(historyIndex, moves.length));
 
-    const replay = new Chess(kcStartFen(latestMatchData));
+    const replay = kcVariantChess(latestMatchData);
     for (let i = 0; i < historyIndex; i++) {
       replay.move(moves[i].san);
     }
@@ -7374,11 +7796,11 @@ const PIECE_IMG = {
     const key = (mid || 'match') + ':' + ((m.moves || []).length);
     rvState = { m, key, matchId: mid, myColor: col, ply: 0, view: 'summary', result: null };
     if (!KC_REVIEW_FREE) { rvRenderLocked(); return; }
-    if (m.variant === 'rk') { // 🏁 レーシングキングズは、ふつうのチェスの分析では正しく評価できないので、振り返りはしない
+    if (m.variant === 'rk' || kcIsEngineVar(m.variant)) { // 🏁💥🙃🐜 は、ふつうのチェスの分析では正しく評価できないので、振り返りはしない
       const body = document.getElementById('rvBody');
       body.innerHTML = '';
       rvHeader(body);
-      body.appendChild(rvJeneBubble('jene_wink', rvT('レーシングキングズは、ルールがちがうので、ジーンの振り返りにはまだ対応していないよ。', "Jene can't review Racing Kings games yet, because the rules are different.")));
+      body.appendChild(rvJeneBubble('jene_wink', rvT(kcVariantTag(m.variant, true) + 'は、ルールがちがうので、ジーンの振り返りにはまだ対応していないよ。', "Jene can't review " + kcVariantTag(m.variant, false).replace(/^\S+ /, '') + " games yet, because the rules are different.")));
       return;
     }
     let cached = rvMemCache[key];
@@ -8150,7 +8572,7 @@ const PIECE_IMG = {
             const tc = RM_TC_MS[m.timeControl] ? m.timeControl : 'rapid';
             const isCorr = tc === 'correspondence';
             const baseMs = isCorr ? kcCorrDays(m) * KC_DAY_MS : RM_TC_MS[tc].base;
-            const rmFen960 = m.variant === 'c960' ? kcRandom960Fen() : m.variant === 'rk' ? KC_RK_START : null;
+            const rmFen960 = m.variant === 'c960' ? kcRandom960Fen() : m.variant === 'rk' ? KC_RK_START : m.variant === 'horde' ? KC_HORDE_START : null;
             await set(ref(db, 'matches/' + newMatchId), {
               white: myColorNew === 'w' ? myUid : oppUid,
               black: myColorNew === 'w' ? oppUid : myUid,
@@ -8252,7 +8674,9 @@ const PIECE_IMG = {
       kcRenderRematch(m, user, matchId, statusEl);
     } else if (m.status === 'resigned') {
       const iWonByResign = m.winner === myColor;
-      statusEl.textContent = m.threeWin
+      statusEl.textContent = m.varWin
+        ? kcVarEndText(m, iWonByResign)
+        : m.threeWin
         ? (iWonByResign
             ? (LANG === 'ja' ? '⚡ 3回チェックしました！あなたの勝ちです！' : '⚡ You gave 3 checks. You won!')
             : (LANG === 'ja' ? '⚡ 3回チェックされました。負けです。' : '⚡ Your opponent gave 3 checks. You lost.'))
@@ -8272,15 +8696,17 @@ const PIECE_IMG = {
             ? (LANG === 'ja' ? '相手が投了しました。あなたの勝ちです！' : 'Your opponent resigned. You won!')
             : (LANG === 'ja' ? '投了しました。負けです。' : 'You resigned. You lost.'));
       { const de = document.getElementById('discWarn'); if (de) de.style.display = 'none'; }
-      applyEloIfNeeded(matchId, m, user, iWonByResign ? 1 : 0, m.abandonedBy ? 'abandon' : m.threeWin ? 'threecheck' : m.kothWin ? 'koth' : m.rkWin ? 'racing' : 'resign');
+      applyEloIfNeeded(matchId, m, user, iWonByResign ? 1 : 0, m.abandonedBy ? 'abandon' : m.varWin ? 'variant' : m.threeWin ? 'threecheck' : m.kothWin ? 'koth' : m.rkWin ? 'racing' : 'resign');
       applyAnalysisIfNeeded(matchId, m, user, iWonByResign ? 1 : 0);
       document.getElementById('reportToggleBtn').style.display = 'inline-block';
       kcRenderRematch(m, user, matchId, statusEl);
     } else if (m.status === 'draw_agreed') {
-      statusEl.textContent = m.rkDraw
+      statusEl.textContent = m.varDraw
+        ? (LANG === 'ja' ? '引き分けです（指せる手がないか、どちらも勝てる駒が残っていません）。' : "It's a draw (no moves left, or neither side can still win).")
+        : m.rkDraw
         ? (LANG === 'ja' ? '🏁 両方のキングがゴールしたので、引き分けです。' : '🏁 Both kings reached the last rank. It\'s a draw.')
         : (LANG === 'ja' ? '合意によりドローになりました。' : 'Draw agreed by both players.');
-      applyEloIfNeeded(matchId, m, user, 0.5, m.rkDraw ? 'racing' : 'draw_agreed');
+      applyEloIfNeeded(matchId, m, user, 0.5, m.varDraw ? 'variant' : m.rkDraw ? 'racing' : 'draw_agreed');
       applyAnalysisIfNeeded(matchId, m, user, 0.5);
       document.getElementById('reportToggleBtn').style.display = 'inline-block';
       kcRenderRematch(m, user, matchId, statusEl);
@@ -8291,7 +8717,18 @@ const PIECE_IMG = {
       { const w = document.getElementById('clockWarn'); if (w) w.style.display = 'none'; }
     } else if (gameChess.game_over()) {
       let resultMsg;
-      if (gameChess.in_checkmate()) {
+      const vo = gameChess.kcVar ? kcVarOutcome(gameChess) : null; // 💥🙃🐜（ふつうは指したときに結果を書くので、ここは念のため）
+      if (vo && !vo.draw) {
+        const vm = Object.assign({}, m, { varWhy: vo.why });
+        const iWon = vo.winner === myColor;
+        resultMsg = kcVarEndText(vm, iWon);
+        applyEloIfNeeded(matchId, m, user, iWon ? 1 : 0, 'variant');
+        applyAnalysisIfNeeded(matchId, m, user, iWon ? 1 : 0);
+      } else if (vo) {
+        resultMsg = LANG === 'ja' ? '引き分けです。' : "It's a draw.";
+        applyEloIfNeeded(matchId, m, user, 0.5, 'variant');
+        applyAnalysisIfNeeded(matchId, m, user, 0.5);
+      } else if (gameChess.in_checkmate()) {
         const winnerColor = m.turn === 'w' ? 'b' : 'w';
         const iWon = winnerColor === myColor;
         resultMsg = iWon ? (LANG === 'ja' ? '勝ちました！' : 'You won!') : (LANG === 'ja' ? '負けました。' : 'You lost.');
@@ -8313,6 +8750,9 @@ const PIECE_IMG = {
     } else {
       statusEl.textContent = (m.variant === 'koth' ? (LANG === 'ja' ? '👑 King of the Hill（キングを中央の4マスへ）| ' : '👑 King of the Hill (get your king to the center) | ') : '')
         + (m.variant === 'rk' ? (LANG === 'ja' ? '🏁 レーシングキングズ（キングを先に8段目へ・チェック禁止）| ' : '🏁 Racing Kings (race to the 8th rank · no checks) | ') : '')
+        + (m.variant === 'atomic' ? (LANG === 'ja' ? '💥 アトミック（取ると周りが爆発・相手のキングを爆発させたら勝ち）| ' : '💥 Atomic (captures explode · blow up the king to win) | ') : '')
+        + (m.variant === 'anti' ? (LANG === 'ja' ? '🙃 アンチチェス（取れるときは必ず取る・駒が全部なくなったら勝ち）| ' : '🙃 Antichess (captures are forced · lose all your pieces to win) | ') : '')
+        + (m.variant === 'horde' ? (LANG === 'ja' ? '🐜 ホード（白はポーンの大群・黒は全部取れば勝ち）| ' : '🐜 Horde (White is a pawn horde · Black wins by capturing them all) | ') : '')
         + (m.variant === 'c960' ? (LANG === 'ja' ? '🎲 Chess960（キャスリングはキングを自分のルークへ）| ' : '🎲 Chess960 (to castle, move your king onto your rook) | ') : '')
         + (m.variant === '3check' ? kcThreeLabel(kcCheckCount(m.moves, myColor), kcCheckCount(m.moves, myColor === 'w' ? 'b' : 'w'), { ja: '相手', en: 'opponent' }) : '')
         + (LANG === 'ja' ? '対戦相手: ' : 'Opponent: ') + oppName
@@ -8501,7 +8941,7 @@ const PIECE_IMG = {
       for (let i = 0; i < boardPly; i++) displayChess.move(m.moves[i].san);
       displayLastMove = null;
       if (boardPly > 0) {
-        const replayCheck = new Chess(kcStartFen(m));
+        const replayCheck = kcVariantChess(m);
         for (let i = 0; i < boardPly - 1; i++) replayCheck.move(m.moves[i].san);
         const mv = replayCheck.move(m.moves[boardPly - 1].san);
         displayLastMove = mv ? { from: mv.from, to: mv.to } : null;
@@ -8568,6 +9008,7 @@ const PIECE_IMG = {
         setWinLose(m.winner, m.threeWin ? (ja ? '⚡ 3回チェック' : '⚡ Three checks')
           : m.kothWin ? (ja ? '👑 キングが中央' : '👑 King in the center')
           : m.rkWin ? (ja ? '🏁 ゴール' : '🏁 Finish')
+          : m.varWin ? kcVarWhyShort(m, ja)
           : m.abandonedBy ? (ja ? '📶 切断' : '📶 Disconnected') : (ja ? '🏳️ 投了' : '🏳️ Resigned'));
       } else if (m.status === 'timeout' && m.winner) {
         setWinLose(m.winner, ja ? '⏰ 時間切れ' : '⏰ Time out');
@@ -8692,7 +9133,7 @@ const PIECE_IMG = {
     const moves = m.moves || [];
     const n = kcTakebackCount(moves, m.takebackRequestBy);
     if (n === 0) { await update(ref(db, 'matches/' + matchId), { takebackRequestBy: null }); return; }
-    const replay = new Chess(kcStartFen(m));
+    const replay = kcVariantChess(m);
     let newLastMove = null;
     for (let i = 0; i < moves.length - n; i++) {
       const verboseMove = replay.move(moves[i].san);
@@ -8832,7 +9273,7 @@ const PIECE_IMG = {
         selectedSquare = null;
         if (isPromo) {
           // プレムーブでも、昇格する駒を選べるようにする（予約するときに選ぶ）
-          kcPromoDialog(pPiece.color).then((k) => {
+          kcPromoDialog(pPiece.color, !!(latestMatchData && latestMatchData.variant === 'anti')).then((k) => {
             if (k && myMatchId === matchId && kcPremoves.length < 10) kcPremoves.push({ matchId, from: fromSq, to: sq, promo: k });
             if (latestMatchData) renderMiniBoard(latestMatchData, user, matchId);
           });
@@ -8875,7 +9316,7 @@ const PIECE_IMG = {
       if (!promo) { selectedSquare = null; renderMiniBoard(m, user, matchId); return; }
       if (kcConfirmMoves) {
         // ✔ 決定 / ✖ 取り消し で一呼吸おく
-        const test = new Chess(gameChess.fen());
+        const test = kcVariantChess(m, gameChess.fen());
         const tmv = test.move({ from: fromSq0, to: sq, promotion: promo });
         selectedSquare = null;
         if (tmv) kcPendingMove = { from: fromSq0, to: sq, matchId, promo };
@@ -8995,7 +9436,7 @@ const PIECE_IMG = {
       selMe.innerHTML = '';
       opt(selMe, '', ja ? '自分の返し手' : 'Your reply');
       if (!selOpp.value) { selMe.disabled = true; return; }
-      const c = new Chess(gameChess.fen());
+      const c = kcVariantChess(latestMatchData, gameChess.fen());
       c.move(selOpp.value);
       c.moves().forEach(sn => opt(selMe, sn, sn));
       selMe.disabled = c.moves().length === 0;
@@ -9042,11 +9483,12 @@ const PIECE_IMG = {
         const kothWon = m.variant === 'koth' && kcKothWinMove(move);
         const threeWon = m.variant === '3check' && !gameChess.in_checkmate() && kcCheckCount(moveHistory, myColor) >= 3;
         const rkRes = m.variant === 'rk' ? kcRkStatus(gameChess) : null; // 🏁 だれかがゴールしたか
+        const varRes = kcIsEngineVar(m.variant) ? kcVarPatch(gameChess) : null; // 💥🙃🐜 決着したか
         // 🔀 条件つきの手：相手が「この局面で、この手が来たら」と予約していて、今の手がそれなら、相手の手もすぐに指す
         const oppColorC = myColor === 'w' ? 'b' : 'w';
         const condC = m.cond && m.cond[oppColorC];
         let condReply = null;
-        if (m.timeControl === 'correspondence' && condC && condC.ply === (m.moves || []).length && !kothWon && !threeWon && !rkRes && !gameChess.game_over()) {
+        if (m.timeControl === 'correspondence' && condC && condC.ply === (m.moves || []).length && !kothWon && !threeWon && !rkRes && !varRes && !gameChess.game_over()) {
           const hit = (condC.lines || []).find(l => l && l.trig === move.san);
           if (hit) { try { condReply = gameChess.move(hit.reply) || null; } catch (e) { condReply = null; } }
         }
@@ -9057,6 +9499,7 @@ const PIECE_IMG = {
           extra = { [oppTimeKey]: CORRESPONDENCE_PER_MOVE_MS, lastMove: { from: condReply.from, to: condReply.to } };
           if (m.variant === 'koth' && kcKothWinMove(condReply)) extra = { ...extra, status: 'resigned', winner: oppColorC, kothWin: true };
           if (m.variant === '3check' && !gameChess.in_checkmate() && kcCheckCount(finalHistory, oppColorC) >= 3) extra = { ...extra, status: 'resigned', winner: oppColorC, threeWin: true };
+          if (kcIsEngineVar(m.variant)) { const v2 = kcVarPatch(gameChess); if (v2) extra = { ...extra, ...v2 }; }
           if (m.variant === 'rk') { const r2 = kcRkStatus(gameChess); if (r2 === 'draw') extra = { ...extra, status: 'draw_agreed', rkDraw: true }; else if (r2) extra = { ...extra, status: 'resigned', winner: r2, rkWin: true }; }
         }
         const basePlies = (m.moves || []).length, me1 = myColor;
@@ -9070,6 +9513,7 @@ const PIECE_IMG = {
           ...(kothWon ? { status: 'resigned', winner: me1, kothWin: true } : {}),
           ...(threeWon ? { status: 'resigned', winner: me1, threeWin: true } : {}),
           ...(rkRes === 'draw' ? { status: 'draw_agreed', rkDraw: true } : (rkRes ? { status: 'resigned', winner: rkRes, rkWin: true } : {})),
+          ...(varRes || {}),
           ...extra
         };
         try {
@@ -9121,7 +9565,7 @@ const PIECE_IMG = {
   function kcMatchBoardOver(m) {
     try {
       if (gameChess && latestMatchData === m) return gameChess.game_over();
-      const c = new Chess(kcStartFen(m));
+      const c = kcVariantChess(m);
       for (const mv of (m.moves || [])) c.move(mv.san);
       return c.game_over();
     } catch (e) { return false; }
