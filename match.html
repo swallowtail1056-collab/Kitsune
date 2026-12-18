@@ -571,8 +571,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 })();
 </script>
 
-<button id="loginBtn" data-ja="Googleでログイン" data-en="Sign in with Google">Googleでログイン</button>
-<div id="guestLoginRow" style="margin-top:14px;"><button id="guestLoginBtn" data-ja="🦊 ゲストとして始める" data-en="🦊 Continue as Guest">🦊 ゲストとして始める</button>
+<button id="loginBtn" style="display:none;" data-ja="Googleでログイン" data-en="Sign in with Google">Googleでログイン</button>
+<div id="guestLoginRow" style="margin-top:14px;display:none;"><button id="guestLoginBtn" data-ja="🦊 ゲストとして始める" data-en="🦊 Continue as Guest">🦊 ゲストとして始める</button>
 <p style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;" data-ja="ゲストログインはメールアドレスなどの入力は不要です。ただしこの端末・ブラウザだけで使えるアカウントになるため、機種変更やブラウザのデータ削除でアカウントが失われる点にご注意ください。" data-en="Guest login requires no email or personal info. Note that this account is tied to this device/browser only — clearing browser data or switching devices will lose access to it.">ゲストログインはメールアドレスなどの入力は不要です。ただしこの端末・ブラウザだけで使えるアカウントになるため、機種変更やブラウザのデータ削除でアカウントが失われる点にご注意ください。</p></div>
 <button id="logoutBtn" style="display:none;" data-ja="ログアウト" data-en="Log out">ログアウト</button>
   <div id="profileArea" style="display:none;">
@@ -867,7 +867,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 </div>
 
-<p id="status" data-ja="未ログイン" data-en="Not logged in">未ログイン</p>
+<p id="status" data-ja="ログイン状態を確認中…" data-en="Checking your sign-in…">ログイン状態を確認中…</p>
+<script>
+// アプリを開いた直後は、ログイン状態を読み込むまでログインボタンを出さない（押してしまって毎回ログインし直さないように）
+// 読み込みに失敗したときのため、12秒たっても分からなければボタンを出す
+setTimeout(function () {
+  if (window.kcAuthKnown) return;
+  var b = document.getElementById('loginBtn'), g = document.getElementById('guestLoginRow');
+  if (b) b.style.display = 'inline-block'; if (g) g.style.display = 'block';
+}, 12000);
+</script>
 
 <footer>
   <div>
@@ -9582,6 +9591,7 @@ function startClockTicker(user) {
   onAuthStateChanged(auth, (u) => { if (!u) kcStopSessionWatch(); });
 
   onAuthStateChanged(auth, async (user) => {
+    window.kcAuthKnown = true;
     const status = document.getElementById('status');
     const loginBtn = document.getElementById('loginBtn');
     const logoutBtn = document.getElementById('logoutBtn');
@@ -9659,6 +9669,8 @@ function startClockTicker(user) {
       onValue(ref(db, 'sentRequests/' + user.uid), (s) => { mySentSet = new Set(Object.keys(s.val() || {})); renderUserSearchResults(); });
       document.getElementById('userSearchInput').oninput = renderUserSearchResults;
     } else {
+      status.dataset.ja = '未ログイン'; status.dataset.en = 'Not logged in';
+      status.textContent = LANG === 'ja' ? '未ログイン' : 'Not logged in';
       status.style.display = 'block';
       loginBtn.style.display = 'inline-block';
       logoutBtn.style.display = 'none';
