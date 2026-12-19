@@ -2820,16 +2820,17 @@ applyBoardTheme();
     const historyData = historySnap.val() || {};
     const historyEntries = Object.entries(historyData)
       .map(([matchId, h]) => ({ matchId, ...h }))
-      .sort((a, b) => b.endedAt - a.endedAt)
-      .slice(0, 20);
+      .sort((a, b) => b.endedAt - a.endedAt);
+    const KC_HIST_PAGE = 20; // 最初は20局。「もっと見る」で20局ずつ出す
     let historyHtml = '';
     const resultLabel = { win: isJa ? '勝ち' : 'Win', loss: isJa ? '負け' : 'Loss', draw: isJa ? '引き分け' : 'Draw' };
     const resultColor = { win: '#4caf50', loss: '#e57373', draw: '#aaa' };
-    historyEntries.forEach((h) => {
+    historyEntries.forEach((h, hi) => {
       const dateText = new Date(h.endedAt).toLocaleDateString(isJa ? 'ja-JP' : 'en-US');
-      historyHtml += '<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.08);font-size:0.85rem;">'
+      const oppName = String(h.opponentName || '?').replace(/[<>&"]/g, '');
+      historyHtml += '<div class="kc-hist-row" style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.08);font-size:0.85rem;' + (hi >= KC_HIST_PAGE ? 'display:none;' : '') + '">'
         + '<div style="display:flex;justify-content:space-between;">'
-        + '<span>' + (h.opponentName || '?') + '<span style="color:#888;"> (' + (TC_LABELS[h.timeControl] || h.timeControl)
+        + '<span>' + (h.opponentUid ? '<a href="#" class="kc-hist-opp" data-uid="' + h.opponentUid + '" style="color:#f0c674;font-weight:700;text-decoration:underline;">' + oppName + '</a>' : oppName) + '<span style="color:#888;"> (' + (TC_LABELS[h.timeControl] || h.timeControl)
           + kcHistVariantMark(h)
           + (h.ratingType === 'unrated' ? (isJa ? '・ノーレート' : ', unrated') : '') + ')</span></span>'
         + '<span style="color:' + (resultColor[h.result] || '#aaa') + ';font-weight:700;">' + (resultLabel[h.result] || h.result) + '</span>'
@@ -2844,6 +2845,7 @@ applyBoardTheme();
         + '</div>';
     });
     if (!historyHtml) historyHtml = '<p style="color:#888;font-size:0.85rem;">' + (isJa ? 'まだ対局履歴がありません。' : 'No match history yet.') + '</p>';
+    else if (historyEntries.length > KC_HIST_PAGE) historyHtml += '<button type="button" id="kcHistMore" style="margin:8px auto 0;display:block;font-size:0.8rem;padding:5px 14px;">' + (isJa ? 'もっと見る（あと ' + (historyEntries.length - KC_HIST_PAGE) + ' 局）' : 'Show more (' + (historyEntries.length - KC_HIST_PAGE) + ' more)') + '</button>';
 
     const bioHtml = isOwn
       ? '<textarea id="profileBioInput" maxlength="100" placeholder="' + (isJa ? '一言メッセージを入力...' : 'Write a short bio...') + '" style="width:100%;background:#2a2a2a;color:#eee;border:1px solid rgba(255,255,255,0.2);border-radius:8px;padding:8px;font-family:\'Crimson Pro\',serif;font-size:0.9rem;resize:none;height:50px;">' + (prof.bio || '') + '</textarea>'
@@ -2913,6 +2915,19 @@ applyBoardTheme();
       };
     });
     // 対局履歴から「ジーンと振り返る」を開く（自分のプロフィールだけ）
+    // 対局履歴の相手の名前を押すと、その人のプロフィールを開く
+    body.querySelectorAll('.kc-hist-opp').forEach((a) => {
+      a.addEventListener('click', (e) => { e.preventDefault(); const uid = a.dataset.uid; if (uid) openProfileModal(user, uid); });
+    });
+    // 「もっと見る」：隠れている対局を20局ずつ出す
+    const histMore = body.querySelector('#kcHistMore');
+    if (histMore) histMore.addEventListener('click', () => {
+      const hidden = [...body.querySelectorAll('.kc-hist-row')].filter(r => r.style.display === 'none');
+      hidden.slice(0, KC_HIST_PAGE).forEach(r => { r.style.display = ''; });
+      const left = hidden.length - KC_HIST_PAGE;
+      if (left > 0) histMore.textContent = isJa ? 'もっと見る（あと ' + left + ' 局）' : 'Show more (' + left + ' more)';
+      else histMore.remove();
+    });
     body.querySelectorAll('.kc-hist-review').forEach((btn) => {
       btn.onclick = async (e) => {
         e.stopPropagation();
