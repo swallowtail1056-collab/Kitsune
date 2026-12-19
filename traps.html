@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>チェスの罠まとめ (Chess Traps) | KitsuneChess</title>
+<meta name="description" content="Famous chess opening traps explained move by move with Jene the fox: Légal's Trap, Petrov Copycat Trap, Caro-Kann six-move mate, Stafford Gambit and more. Free. 有名なチェスの罠を、1手ずつやさしく解説します。">
+<link rel="canonical" href="https://kitsunechess.com/traps.html">
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg:#f5edd6; --brown:#7c4a1e; --brown-dark:#4a2a0e; --brown-light:#a3692d; --text:#111; --text-sub:#222; }
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:'Crimson Pro',serif; font-weight:600; min-height:100vh; }
+nav { width:100%; background:rgba(90,58,24,0.1); border-bottom:2px solid rgba(184,134,11,0.3); }
+.nav-inner { max-width:960px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; padding:8px 16px; }
+.back-link { color:var(--brown); text-decoration:none; font-size:0.9rem; font-weight:700; }
+.lang-btn { background:rgba(90,58,24,0.08); border:1px solid rgba(90,58,24,0.25); color:var(--text-sub); padding:5px 10px; border-radius:5px; font-family:'Crimson Pro',serif; font-size:0.8rem; font-weight:700; cursor:pointer; }
+.wrap { max-width:640px; margin:0 auto; padding:24px 16px 40px; }
+h1 { font-size:1.6rem; color:var(--brown-dark); text-align:center; margin-bottom:12px; }
+.intro { display:flex; gap:12px; align-items:flex-start; background:rgba(255,255,255,0.5); border:1px solid rgba(90,58,24,0.15); border-radius:8px; padding:14px 16px; margin-bottom:18px; line-height:1.7; color:var(--text-sub); }
+.intro img { width:60px; height:60px; flex-shrink:0; }
+.trap-card { display:block; text-decoration:none; color:inherit; background:rgba(255,255,255,0.55); border:1px solid rgba(90,58,24,0.18); border-left:5px solid var(--brown); border-radius:8px; padding:12px 14px; margin-bottom:12px; transition:transform .15s, box-shadow .15s; }
+.trap-card:hover { transform:translateY(-1px); box-shadow:0 3px 10px rgba(0,0,0,0.08); }
+.trap-name { font-size:1.15rem; font-weight:700; color:var(--brown-dark); }
+.trap-desc { font-size:0.95rem; color:var(--text-sub); margin-top:2px; line-height:1.5; }
+.trap-line { font-size:0.82rem; color:var(--brown-light); margin-top:4px; font-family:monospace; }
+.insta-card { display:flex; align-items:center; gap:12px; background:rgba(255,255,255,0.5); border:1px solid rgba(90,58,24,0.15); border-radius:8px; padding:10px 12px; margin:18px 0 8px; }
+.insta-avatar { width:52px; height:52px; border-radius:50%; object-fit:cover; flex-shrink:0; border:2px solid var(--brown-light); }
+.insta-card a { color:var(--brown); font-weight:700; }
+footer { text-align:center; font-size:0.85rem; color:var(--brown-light); margin-top:20px; }
+.lang-en { display:none; }
+body.en .lang-en { display:inline; } body.en .lang-ja { display:none; }
+</style>
+  <script src="board-theme.js"></script>
+<script>/* AdSense: ブラウザで開いたときだけ読み込む（アプリの中では読み込まない） */(function(){var a=false;try{a=(navigator.userAgent||"").indexOf("KitsuneChessApp")>=0||!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())||sessionStorage.getItem("kcIsApp")==="1";}catch(e){}if(a)return;var s=document.createElement("script");s.async=true;s.crossOrigin="anonymous";s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1034556404852942";document.head.appendChild(s);})();</script>
+</head>
+<body>
+<nav><div class="nav-inner">
+  <a href="index.html" class="back-link"><span class="lang-ja">🏠 ホーム</span><span class="lang-en">🏠 Home</span></a>
+  <button id="langBtn" class="lang-btn">English</button>
+</div></nav>
+<div class="wrap">
+  <h1><span class="lang-ja">🪤 チェスの罠まとめ</span><span class="lang-en">🪤 Chess Traps</span></h1>
+  <div class="intro">
+    <img src="https://raw.githubusercontent.com/swallowtail1056-collab/Kitsune/main/jene_wink.png" alt="Jene">
+    <div><span class="lang-ja">オープニングでよく出てくる有名な罠を集めたよ。どの罠も、盤の上で1手ずつ「なぜその手なのか」をジーンが説明するよ。仕掛ける側だけでなく、引っかからないための受け方も覚えておこう！</span><span class="lang-en">Here are famous traps that often appear in the opening. For each one, Jene explains move by move why each move is played on the board. Learn how to set them, and how to avoid falling into them!</span></div>
+  </div>
+    <a class="trap-card" href="legals_trap.html">
+      <div class="trap-name"><span class="lang-ja">レガールのトラップ</span><span class="lang-en">Légal's Trap</span></div>
+      <div class="trap-desc"><span class="lang-ja">白がクイーンを差し出して、小さな駒3つでチェックメイトする有名な罠。</span><span class="lang-en">White gives up the queen and mates with three minor pieces.</span></div>
+      <div class="trap-line">1.e4 e5 2.Nf3 Nc6 3.Bc4 d6 4.Nc3 Bg4 5.h3 Bh5? 6.Nxe5!!</div>
+    </a>
+    <a class="trap-card" href="petrov_copycat_trap.html">
+      <div class="trap-name"><span class="lang-ja">ペトロフのまね罠</span><span class="lang-en">Petrov Copycat Trap</span></div>
+      <div class="trap-desc"><span class="lang-ja">黒が白の手をまねすると、開きチェックでクイーンを取られてしまう罠。</span><span class="lang-en">If Black copies White, a discovered check wins the queen.</span></div>
+      <div class="trap-line">1.e4 e5 2.Nf3 Nf6 3.Nxe5 Nxe4? 4.Qe2 Nf6?? 5.Nc6+</div>
+    </a>
+    <a class="trap-card" href="caro_kann_smothered_trap.html">
+      <div class="trap-name"><span class="lang-ja">カロ・カンの6手メイト</span><span class="lang-en">Caro-Kann Six-Move Mate</span></div>
+      <div class="trap-desc"><span class="lang-ja">黒がいつもの手を指すと、ナイトがd6に飛び込んでメイトになる罠。</span><span class="lang-en">A natural move by Black lets the knight jump into d6 for mate.</span></div>
+      <div class="trap-line">1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Nd7 5.Qe2 Ngf6?? 6.Nd6#</div>
+    </a>
+    <a class="trap-card" href="blackburne_shilling_gambit.html">
+      <div class="trap-name"><span class="lang-ja">ブラックバーン・シリング・ギャンビット</span><span class="lang-en">Blackburne Shilling Gambit</span></div>
+      <div class="trap-desc"><span class="lang-ja">黒が仕掛ける罠。白が欲ばるとクイーンとナイトでメイトされる。</span><span class="lang-en">A trap for Black: if White gets greedy, the queen and knight deliver mate.</span></div>
+      <div class="trap-line">1.e4 e5 2.Nf3 Nc6 3.Bc4 Nd4?! 4.Nxe5? Qg5!</div>
+    </a>
+    <a class="trap-card" href="stafford_trap.html">
+      <div class="trap-name"><span class="lang-ja">スタッフォード・ギャンビットの罠</span><span class="lang-en">Stafford Gambit Trap</span></div>
+      <div class="trap-desc"><span class="lang-ja">黒がクイーンをわざと取らせて、ビショップ2つでメイトする罠。</span><span class="lang-en">Black lets the queen go and mates with two bishops.</span></div>
+      <div class="trap-line">5.d3 Bc5 6.Bg5?? Nxe4! 7.Bxd8 Bxf2+ 8.Ke2 Bg4#</div>
+    </a>
+    <a class="trap-card" href="fishing_pole_trap.html">
+      <div class="trap-name"><span class="lang-ja">フィッシングポール・トラップ</span><span class="lang-en">Fishing Pole Trap</span></div>
+      <div class="trap-desc"><span class="lang-ja">ナイトを餌にして、h列からキングを攻める黒の罠。</span><span class="lang-en">Black uses a knight as bait and attacks down the h-file.</span></div>
+      <div class="trap-line">1.e4 e5 2.Nf3 Nc6 3.Bb5 Nf6 4.O-O Ng4 5.h3 h5!</div>
+    </a>
+  <div class="insta-card">
+    <img src="insta_host.jpg" alt="KitsuneChess Instagram" class="insta-avatar" loading="lazy">
+    <div><span class="lang-ja">📱 Instagramでも、罠を短い動画で紹介しています。<br><a href="https://www.instagram.com/kitsunechess/" target="_blank" rel="noopener">@kitsunechess を見る</a></span><span class="lang-en">📱 We also post these traps as short videos on Instagram.<br><a href="https://www.instagram.com/kitsunechess/" target="_blank" rel="noopener">See @kitsunechess</a></span></div>
+  </div>
+  <footer>© KitsuneChess</footer>
+</div>
+<script>
+(function(){
+  var q=new URLSearchParams(location.search).get('lang');
+  var lang=q||(((navigator.language||'')+'').indexOf('ja')===0?'ja':'en');
+  function apply(){ document.body.classList.toggle('en', lang==='en'); document.documentElement.lang=lang; document.getElementById('langBtn').textContent= lang==='en' ? '日本語' : 'English'; document.querySelectorAll('.trap-card').forEach(function(a){ var h=a.getAttribute('href').split('?')[0]; a.setAttribute('href', h+'?lang='+lang); }); }
+  document.getElementById('langBtn').onclick=function(){ lang= lang==='en' ? 'ja' : 'en'; apply(); };
+  apply();
+})();
+</script>
+</body>
+</html>
