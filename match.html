@@ -5418,37 +5418,29 @@ await set(ref(db, 'matches/' + matchId), {
   }
   let kcAutoNextTimer = null;
   function kcCancelAutoNext() {
-    if (kcAutoNextTimer) { clearInterval(kcAutoNextTimer); kcAutoNextTimer = null; }
+    if (kcAutoNextTimer) { clearTimeout(kcAutoNextTimer); kcAutoNextTimer = null; }
     const bar = document.getElementById('kcAutoNextBar'); if (bar) bar.style.display = 'none';
   }
-  // 通信対局で指したあと、ほかに自分の番の対局があれば、少し待ってから自動で移る（「ここに残る」で取り消せる）
+  // 通信対局で指したあと、ほかに自分の番の対局があれば、すぐに移る（「前の対局に戻る」で戻れる）
   function kcStartAutoNext(user, fromMatchId) {
     kcCancelAutoNext();
-    if (!kcAutoNextOn || !kcMyTurnIds(fromMatchId).length) return;
+    if (!kcAutoNextOn) return;
+    const id = kcMyTurnIds(fromMatchId)[0];
+    if (!id) return;
+    openMatch(user, id);
     const bar = document.getElementById('kcAutoNextBar');
     if (!bar) return;
-    let left = 3;
-    const draw = () => {
-      const ja = LANG === 'ja';
-      const s = activeMatchSummaries[kcMyTurnIds(fromMatchId)[0]] || {};
-      bar.innerHTML = '';
-      const t = document.createElement('span'); t.style.flex = '1';
-      t.textContent = ja ? ('✅ 指しました。' + left + '秒後に次の対局（' + (s.oppName || '?') + 'さん）へ移ります') : ('✅ Move sent. Going to your next game (vs ' + (s.oppName || '?') + ') in ' + left + 's');
-      const stay = document.createElement('button'); stay.type = 'button'; stay.style.cssText = 'margin:0;padding:4px 10px;font-size:0.8rem;';
-      stay.textContent = ja ? 'ここに残る' : 'Stay here';
-      stay.onclick = () => kcCancelAutoNext();
-      bar.appendChild(t); bar.appendChild(stay);
-      bar.style.display = 'flex';
-    };
-    draw();
-    kcAutoNextTimer = setInterval(() => {
-      left--;
-      if (myMatchId !== fromMatchId) { kcCancelAutoNext(); return; }
-      if (left > 0) { draw(); return; }
-      const id = kcMyTurnIds(fromMatchId)[0];
-      kcCancelAutoNext();
-      if (id) openMatch(user, id);
-    }, 1000);
+    const ja = LANG === 'ja';
+    const prev = activeMatchSummaries[fromMatchId] || {};
+    bar.innerHTML = '';
+    const t = document.createElement('span'); t.style.flex = '1';
+    t.textContent = ja ? ('✅ ' + (prev.oppName || '?') + 'さんとの対局に指しました。次の対局です') : ('✅ Move sent vs ' + (prev.oppName || '?') + '. Here is your next game');
+    const back = document.createElement('button'); back.type = 'button'; back.style.cssText = 'margin:0;padding:4px 10px;font-size:0.8rem;';
+    back.textContent = ja ? '前の対局に戻る' : 'Back to previous';
+    back.onclick = () => { kcCancelAutoNext(); openMatch(user, fromMatchId); };
+    bar.appendChild(t); bar.appendChild(back);
+    bar.style.display = 'flex';
+    kcAutoNextTimer = setTimeout(() => { kcAutoNextTimer = null; bar.style.display = 'none'; }, 6000);
   }
 
   function closeOpenedMatch() {
