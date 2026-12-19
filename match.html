@@ -1911,12 +1911,13 @@ applyBoardTheme();
       entries.sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0]));
       entries.forEach(([type, n], gi) => {
         const group = document.createElement('span');
-        group.style.cssText = 'display:inline-flex;align-items:center;flex-shrink:0;' + (gi > 0 ? 'margin-left:3px;' : '');
+        // 種類が変わるところも続けて重ねて、取った駒が増えてもギュッと短く見せる
+        group.style.cssText = 'display:inline-flex;align-items:center;flex-shrink:0;' + (gi > 0 ? 'margin-left:-8px;' : '');
         for (let i = 0; i < n; i++) {
           const img = document.createElement('img');
           img.src = PIECE_IMG[iconColor + type.toUpperCase()];
           img.alt = '';
-          img.style.cssText = 'width:20px;height:20px;flex-shrink:0;' + (i > 0 ? 'margin-left:-12px;' : '');
+          img.style.cssText = 'width:20px;height:20px;flex-shrink:0;' + (i > 0 ? 'margin-left:-13px;' : '');
           group.appendChild(img);
         }
         row.appendChild(group);
