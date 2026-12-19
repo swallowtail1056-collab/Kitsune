@@ -549,6 +549,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     </div>
   </div>
 </details>
+<details class="box" id="rankingBox" style="padding:8px;">
+  <summary data-ja="🏆 ランキング" data-en="🏆 Rankings">🏆 ランキング</summary>
+  <p style="font-size:0.85rem;color:var(--text-muted);" data-ja="AIチャレンジのバッジの数と、対局の種類ごとのレートで、みんなの順位を見られます（ログインしている人だけが載ります）。" data-en="See everyone's rank by AI Challenge badges and by rating for each type of game (only logged-in players are listed).">AIチャレンジのバッジの数と、対局の種類ごとのレートで、みんなの順位を見られます（ログインしている人だけが載ります）。</p>
+  <div id="rankTabs" style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin:6px 0;"></div>
+  <div id="rankList"></div>
+</details>
 
 
 <!-- 📱 Google Play のアプリ「きつねチェス」へのリンク（アプリの中・iPhone では出さない） -->
@@ -1210,6 +1216,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
     try { kcApplyConfirmBtn(); } catch (e) {}
     try { kcApplyPremoveBtn(); } catch (e) {}
     try { kcRenderAiLevels(); } catch (e) {}
+    try { kcRenderRankTabs(); if (document.getElementById('rankingBox').open) kcRenderRanking(); } catch (e) {}
   }
   // メニューの外の「🌐」ボタンは、設定の言語ボタンと同じ動きをする
   try { document.getElementById('kcLangQuick').onclick = () => document.getElementById('langBtn').click(); } catch (e) {}
@@ -3312,7 +3319,24 @@ applyBoardTheme();
   let aiLevel = KC_AI_LEVELS[0];
   let aiUndoUsed = false, aiBadgeDone = false;
   function kcAiBeaten() { try { const a = JSON.parse(localStorage.getItem('kcAiBeaten') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
-  function kcAiMarkBeaten(lv) { try { const a = kcAiBeaten(); if (a.indexOf(lv) === -1) { a.push(lv); localStorage.setItem('kcAiBeaten', JSON.stringify(a)); } } catch (e) {} }
+  function kcAiMarkBeaten(lv) { try { const a = kcAiBeaten(); if (a.indexOf(lv) === -1) { a.push(lv); localStorage.setItem('kcAiBeaten', JSON.stringify(a)); } } catch (e) {} try { kcSyncAiBadges(); } catch (e) {} }
+  // 🏅 ログインしている人は、バッジをプロフィールにも保存する（ランキング用）。この端末とプロフィールの両方の記録を合わせる
+  async function kcSyncAiBadges() {
+    const u = auth.currentUser;
+    if (!u) return;
+    try {
+      const snap = await get(ref(db, 'publicProfiles/' + u.uid + '/aiBadges'));
+      const cur = snap.val() || {};
+      const stored = Array.isArray(cur.levels) ? cur.levels : [];
+      const local = kcAiBeaten();
+      const all = [...new Set(stored.concat(local))].filter(x => typeof x === 'number').sort((a, b) => a - b);
+      try { localStorage.setItem('kcAiBeaten', JSON.stringify(all)); } catch (e) {}
+      if (all.length !== stored.length) {
+        await update(ref(db, 'publicProfiles/' + u.uid + '/aiBadges'), { levels: all, n: all.length, max: all.length ? all[all.length - 1] : 0, at: Date.now() });
+      }
+      try { kcRenderAiLevels(); } catch (e) {}
+    } catch (e) { console.warn('ai badge sync', e); }
+  }
   function kcRenderAiLevels() {
     const grid = document.getElementById('aiLevelGrid');
     if (!grid) return;
@@ -10634,6 +10658,75 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
   updateWrongCount();
   startPuzzle(Math.floor(Math.random() * PUZZLES.length));
   // ===== ここまでパズルストリーク =====
+  // ===== 🏆 ランキング（AIチャレンジのバッジ・対局の種類ごとのレート） =====
+  const KC_RANK_TABS = ['ai', 'bullet', 'blitz', 'rapid', 'correspondence', 'koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde'];
+  let kcRankTab = 'ai', kcRankCache = null, kcRankAt = 0;
+  function kcRankTabLabel(k, ja) { return k === 'ai' ? (ja ? '🏅 AIチャレンジ' : '🏅 AI Challenge') : kcTcLabel(k); }
+  function kcRenderRankTabs() {
+    const box = document.getElementById('rankTabs');
+    if (!box) return;
+    const ja = LANG === 'ja';
+    box.innerHTML = '';
+    KC_RANK_TABS.forEach(k => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = kcRankTabLabel(k, ja);
+      b.style.cssText = 'margin:0;padding:4px 8px;font-size:0.75rem;' + (k === kcRankTab ? '' : 'background:rgba(124,74,30,0.25);color:var(--brown-dark);');
+      b.onclick = () => { kcRankTab = k; kcRenderRankTabs(); kcRenderRanking(); };
+      box.appendChild(b);
+    });
+  }
+  async function kcRenderRanking() {
+    const list = document.getElementById('rankList');
+    if (!list) return;
+    const ja = LANG === 'ja';
+    const u = auth.currentUser;
+    const note = (t) => { const d = document.createElement('div'); d.style.cssText = 'font-size:0.85rem;color:var(--text-muted);text-align:center;margin:6px 0;'; d.textContent = t; list.appendChild(d); };
+    list.innerHTML = '';
+    if (!u) { note(ja ? 'ログインすると、ランキングを見られます。' : 'Log in to see the rankings.'); return; }
+    if (!kcRankCache || Date.now() - kcRankAt > 60000) {
+      note(ja ? '読み込み中…' : 'Loading…');
+      try { const snap = await get(ref(db, 'publicProfiles')); kcRankCache = snap.val() || {}; kcRankAt = Date.now(); }
+      catch (e) { list.innerHTML = ''; note(ja ? 'ランキングを読み込めませんでした。' : 'Could not load the rankings.'); return; }
+      list.innerHTML = '';
+    }
+    let rows = [];
+    Object.entries(kcRankCache).forEach(([uid, p]) => {
+      if (!p || !p.username) return;
+      if (kcRankTab === 'ai') {
+        const a = p.aiBadges;
+        if (a && a.n > 0) rows.push({ uid, name: p.username, v: a.n, sub: a.max || 0, at: a.at || 0, text: '🏅 ' + a.n + ' / ' + KC_AI_LEVELS.length });
+      } else {
+        const g = kcTcGames(p, kcRankTab);
+        if (g > 0) rows.push({ uid, name: p.username, v: kcRatingOf(p, kcRankTab), sub: g, at: 0, text: String(kcRatingOf(p, kcRankTab)) });
+      }
+    });
+    rows.sort((a, b) => b.v - a.v || b.sub - a.sub || a.at - b.at);
+    const h = document.createElement('div');
+    h.style.cssText = 'font-weight:700;color:var(--brown-dark);margin:4px 0;text-align:center;';
+    h.textContent = kcRankTabLabel(kcRankTab, ja) + (ja ? '（' + rows.length + '人）' : ' (' + rows.length + ' players)');
+    list.appendChild(h);
+    if (!rows.length) { note(kcRankTab === 'ai' ? (ja ? 'まだだれもバッジを持っていません。AI対局で一番乗りをめざそう！' : 'No one has a badge yet. Be the first in Play vs AI!') : (ja ? 'まだこの種類のレート戦を指した人はいません。' : 'No one has played a rated game of this type yet.')); return; }
+    const medal = ['🥇', '🥈', '🥉'];
+    const show = rows.slice(0, 20);
+    show.forEach((r, i) => {
+      const d = document.createElement('div');
+      d.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:3px 8px;border-radius:6px;font-size:0.9rem;' + (r.uid === u.uid ? 'background:rgba(224,168,0,0.18);font-weight:700;' : '');
+      const a = document.createElement('span'); a.textContent = (medal[i] || (i + 1) + '.') + ' ' + r.name;
+      a.style.cursor = 'pointer'; a.onclick = () => { try { openProfileModal(u, r.uid); } catch (e) {} };
+      const b = document.createElement('span'); b.textContent = r.text + (kcRankTab === 'ai' ? '' : (ja ? '（' + r.sub + '局）' : ' (' + r.sub + ' games)'));
+      d.appendChild(a); d.appendChild(b); list.appendChild(d);
+    });
+    const me = rows.findIndex(r => r.uid === u.uid);
+    if (me >= 20) note(ja ? ('あなたは ' + (me + 1) + '位です（' + rows[me].text + '）') : ('You are #' + (me + 1) + ' (' + rows[me].text + ')'));
+    else if (me === -1) note(kcRankTab === 'ai' ? (ja ? 'AI対局でバッジを取ると、ここに載ります。' : 'Earn a badge in Play vs AI to appear here.') : (ja ? 'この種類のレート戦を指すと、ここに載ります。' : 'Play a rated game of this type to appear here.'));
+  }
+  try {
+    document.getElementById('rankingBox').addEventListener('toggle', (e) => { if (e.target.open) { kcRenderRankTabs(); kcRenderRanking(); } });
+    kcRenderRankTabs();
+    onAuthStateChanged(auth, (usr) => { if (usr) kcSyncAiBadges(); if (document.getElementById('rankingBox').open) kcRenderRanking(); });
+  } catch (e) {}
+  // ===== ここまでランキング =====
 
   // ===== 中盤のレッスン =====
   // 局面はすべて Stockfish で確かめ、正解の手がほかの手よりはっきり良いものだけを選んでいる
