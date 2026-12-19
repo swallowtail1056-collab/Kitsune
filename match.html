@@ -4216,8 +4216,10 @@ applyBoardTheme();
           pendingBox.appendChild(full);
         }
       };
+      let sentFlashUntil = 0; // 「送りました」を少しの間だけ出す
       const updateChallengeBtnLabel = () => {
         const n = myPending.length;
+        if (Date.now() < sentFlashUntil) { renderPending(); return; }
         challengeBtn.textContent = n ? (LANG === 'ja' ? ('申し込み中 ' + n + '/' + KC_INVITE_MAX) : ('Pending ' + n + '/' + KC_INVITE_MAX)) : (LANG === 'ja' ? '対局を申し込む' : 'Challenge');
         challengeBtn.style.background = n ? '#a3692d' : '';
         renderPending();
@@ -4375,7 +4377,12 @@ applyBoardTheme();
           return;
         }
         { const em = tcPanel.querySelector('.kc-invite-err'); if (em) em.remove(); }
-        if (used.length + 1 >= KC_INVITE_MAX) tcPanel.style.display = 'none';
+        // 送れたことがはっきり分かるように、パネルを閉じて、ボタンに「送りました」と少し出す
+        tcPanel.style.display = 'none';
+        sentFlashUntil = Date.now() + 1800;
+        challengeBtn.textContent = LANG === 'ja' ? '✓ 申し込みを送りました' : '✓ Challenge sent';
+        challengeBtn.style.background = '#5d8a34';
+        setTimeout(() => { if (challengeBtn.isConnected) updateChallengeBtnLabel(); }, 1850);
       };
       TC_OPTIONS.forEach(opt => {
         const fixedBtn = document.createElement('button');
