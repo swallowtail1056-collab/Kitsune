@@ -579,7 +579,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
 <button id="loginBtn" style="display:none;" data-ja="Googleでログイン" data-en="Sign in with Google">Googleでログイン</button>
 <div id="guestLoginRow" style="margin-top:14px;display:none;"><button id="guestLoginBtn" data-ja="🦊 ゲストとして始める" data-en="🦊 Continue as Guest">🦊 ゲストとして始める</button>
-<p style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;" data-ja="ゲストログインはメールアドレスなどの入力は不要です。ただしこの端末・ブラウザだけで使えるアカウントになるため、機種変更やブラウザのデータ削除でアカウントが失われる点にご注意ください。" data-en="Guest login requires no email or personal info. Note that this account is tied to this device/browser only — clearing browser data or switching devices will lose access to it.">ゲストログインはメールアドレスなどの入力は不要です。ただしこの端末・ブラウザだけで使えるアカウントになるため、機種変更やブラウザのデータ削除でアカウントが失われる点にご注意ください。</p></div>
+<p style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;" data-ja="ゲストログインはメールアドレスなどの入力は不要です。ただしこの端末・ブラウザだけで使えるアカウントになるため、機種変更やブラウザのデータ削除でアカウントが失われる点にご注意ください。" data-en="Guest login requires no email or personal info. Note that this account is tied to this device/browser only — clearing browser data or switching devices will lose access to it.">ゲストログインはメールアドレスなどの入力は不要です。ただしこの端末・ブラウザだけで使えるアカウントになるため、機種変更やブラウザのデータ削除でアカウントが失われる点にご注意ください。</p><p id="founderNotice" style="margin:10px auto 0;max-width:460px;font-size:0.85rem;font-weight:700;color:var(--brown-dark);background:rgba(224,168,0,0.15);border:1px solid rgba(224,168,0,0.5);border-radius:8px;padding:6px 10px;" data-ja="🦊 先行登録者特典：12月31日までに登録した人には、プロフィールに「先行登録者」のバッジがつきます。特典は2026年12月31日で終わります。" data-en="🦊 Founding Member perk: everyone who signs up by December 31 gets a Founding Member badge on their profile. This perk ends on December 31, 2026.">🦊 先行登録者特典：12月31日までに登録した人には、プロフィールに「先行登録者」のバッジがつきます。特典は2026年12月31日で終わります。</p></div>
 <button id="logoutBtn" style="display:none;" data-ja="ログアウト" data-en="Log out">ログアウト</button>
   <div id="profileArea" style="display:none;">
   <div id="lobbyArea">
@@ -601,6 +601,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <p><span data-ja="ユーザー名: " data-en="Username: ">ユーザー名: </span><span id="profileUsername">-</span></p>
     <p><span data-ja="レーティング: " data-en="Rating: ">レーティング: </span><span id="profileRating">1200</span></p>
     <p><span data-ja="先行登録者特典: " data-en="Founding Member: ">先行登録者特典: </span><span id="profileFounder">-</span></p>
+    <p id="founderNote2" style="font-size:0.75rem;color:var(--text-muted);margin-top:-4px;" data-ja="（先行登録者特典は、2026年12月31日までに登録した人が対象です）" data-en="(The Founding Member perk is for players who sign up by December 31, 2026.)">（先行登録者特典は、2026年12月31日までに登録した人が対象です）</p>
     <p style="font-size:0.8rem;"><span data-ja="通知の状態: " data-en="Notification status: ">通知の状態: </span><span id="pushNotifStatus">-</span></p>
     <button id="enableNotifBtn" type="button" style="display:none;margin:4px 0 8px;" data-ja="🔔 通知をオンにする" data-en="🔔 Turn On Notifications">🔔 通知をオンにする</button>
     <p id="iosNotifHint" style="display:none;font-size:0.8rem;color:var(--text-muted);margin-bottom:8px;" data-ja="iPhoneでは、Safariの共有ボタン →「ホーム画面に追加」をして、ホーム画面のアイコンから開くと通知を使えます(iOS 16.4以降)。開いたら、もう一度ログインして「🔔 通知をオンにする」を押してください。" data-en="On iPhone, tap Safari's Share button → “Add to Home Screen”, then open KitsuneChess from the home screen icon to use notifications (iOS 16.4 or later). After opening it, sign in again and tap “🔔 Turn On Notifications”.">iPhoneでは、Safariの共有ボタン →「ホーム画面に追加」をして、ホーム画面のアイコンから開くと通知を使えます(iOS 16.4以降)。開いたら、もう一度ログインして「🔔 通知をオンにする」を押してください。</p>
@@ -1187,6 +1188,8 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
   provider.setCustomParameters({ prompt: 'select_account' }); // 毎回アカウントを選べるようにする
 
  const FOUNDER_CUTOFF = new Date('2027-01-01T00:00:00+09:00').getTime();
+  // 先行登録者特典の期間が終わったら、ログイン画面のお知らせは出さない
+  try { if (Date.now() >= FOUNDER_CUTOFF) { const fn = document.getElementById('founderNotice'); if (fn) fn.remove(); } } catch (e) {}
   let LANG = localStorage.getItem('selectedLang') === 'ja' ? 'ja' : 'en';
   // 言語を切り替えたときに、あとから表示した文も書き直せるように覚えておく
   // (文の代わりに「文を作る関数」を渡すと、切り替えのときにもう一度呼び出して書き直す)
