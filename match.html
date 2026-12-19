@@ -2849,6 +2849,7 @@ applyBoardTheme();
       + '<p style="font-weight:700;margin:12px 0 4px;">⭐ ' + (isJa ? 'レーティング' : 'Ratings') + '</p>'
       + '<p style="font-size:0.85rem;margin:0 0 6px;">' + kcAllRatingsText(prof) + '</p>'
       + '<p style="font-size:0.85rem;color:#ccc;margin-bottom:12px;">' + wld + '</p>'
+      + kcProfileAiBadgesHtml(prof, isJa)
       + '<p style="font-weight:700;margin:12px 0 4px;">⏱ ' + (isJa ? '持ち時間別成績' : 'Stats by Time Control') + '</p>'
       + tcHtml
       + (isOwn
@@ -3320,6 +3321,17 @@ applyBoardTheme();
   let aiUndoUsed = false, aiBadgeDone = false;
   function kcAiBeaten() { try { const a = JSON.parse(localStorage.getItem('kcAiBeaten') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function kcAiMarkBeaten(lv) { try { const a = kcAiBeaten(); if (a.indexOf(lv) === -1) { a.push(lv); localStorage.setItem('kcAiBeaten', JSON.stringify(a)); } } catch (e) {} try { kcSyncAiBadges(); } catch (e) {} }
+  // 🏅 プロフィールに出すAIチャレンジのバッジ（レベル1〜8のうち、クリアしたものを金色で）
+  function kcProfileAiBadgesHtml(prof, isJa) {
+    const lv = (prof && prof.aiBadges && Array.isArray(prof.aiBadges.levels)) ? prof.aiBadges.levels : [];
+    let chips = '';
+    for (let i = 1; i <= 8; i++) {
+      const on = lv.indexOf(i) !== -1;
+      chips += '<span style="display:inline-block;margin:2px;padding:2px 7px;border-radius:10px;font-size:0.75rem;font-weight:700;' + (on ? 'background:#d4a017;color:#2a1a00;' : 'background:#444;color:#999;') + '">' + (on ? '🏅' : '') + 'Lv' + i + '</span>';
+    }
+    return '<p style="font-weight:700;margin:12px 0 4px;">🏅 ' + (isJa ? 'AIチャレンジ（クリア ' : 'AI Challenge (cleared ') + lv.length + ' / 8' + (isJa ? '）' : ')') + '</p>'
+      + '<div style="margin-bottom:12px;">' + chips + '</div>';
+  }
   // 🏅 ログインしている人は、バッジをプロフィールにも保存する（ランキング用）。この端末とプロフィールの両方の記録を合わせる
   async function kcSyncAiBadges() {
     const u = auth.currentUser;
