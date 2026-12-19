@@ -10958,7 +10958,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     h.textContent = ja ? ('🏆 今日のランキング（正解 ' + solved.length + '人 / ちょうせん ' + rows.length + '人）') : ('🏆 Today\'s ranking (' + solved.length + ' solved / ' + rows.length + ' tried)');
     box.appendChild(h);
     const note = (t) => { const d = document.createElement('div'); d.style.cssText = 'font-size:0.82rem;color:var(--text-muted);'; d.textContent = t; box.appendChild(d); };
-    if (!u) { note(ja ? 'ログインすると、ランキングに参加できます。' : 'Log in to join the ranking.'); return; }
+    if (!u) { note(ja ? 'ログインするか、ゲストで始めると、ランキングに参加できます（メールアドレスはいりません）。' : 'Log in or start as a guest to join the ranking (no email needed).'); return; }
     if (failed || kcDailyNote === 'err') { note(ja ? 'ランキングを読み込めませんでした。しばらくしてから開き直してください。' : 'Could not load the ranking. Please try again later.'); }
     if (!solved.length && !failed) note(ja ? 'まだ正解した人はいません。一番乗りをめざそう！' : 'No one has solved it yet. Be the first!');
     const medal = ['🥇', '🥈', '🥉'];
