@@ -347,12 +347,18 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <div id="kcHomeTop">
   <div id="kcHomeLoginSlot"></div>
   <div id="kcHomeGamesSlot"></div>
+  <div id="kcStreakBar" style="display:none;"></div>
   <div id="kcHomeShortcuts" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 4px;"></div>
   <div id="kcHomeGameSlot"></div>
 </div>
 <style>
   /* 対局を開いているあいだは、一覧とショートカットを隠して盤を一番上に出す */
   #kcHomeTop.kc-in-game #kcHomeGamesSlot { display:none; }
+  #kcHomeTop.kc-in-game #kcStreakBar { display:none!important; }
+  #kcStreakBar { margin:12px 0 0; padding:8px 12px; border-radius:12px; background:linear-gradient(90deg,#fff3e0,#ffe0b2); border:1px solid #f0b46a; color:#5a3210; font-size:0.9rem; align-items:center; gap:10px; }
+  #kcStreakBar .kc-flame { font-size:1.5rem; line-height:1; }
+  #kcStreakBar .kc-sn { font-family:'Cinzel',serif; font-weight:700; font-size:1.25rem; }
+  #kcStreakBar .kc-ssub { font-size:0.74rem; color:#7a5230; }
   /* 対局中は、6つのボタンを出さない（行き先の画面が対局中は隠れていて押しても動かないため。メニューは上にある） */
   #kcHomeTop.kc-in-game { display:flex; flex-direction:column; }
   #kcHomeTop.kc-in-game #kcHomeShortcuts { display:none !important; }
@@ -1245,6 +1251,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
     try { kcApplyConfirmBtn(); } catch (e) {}
     try { kcApplyPremoveBtn(); } catch (e) {}
     try { kcRenderAiLevels(); } catch (e) {}
+    try { kcRenderStreakBar(false); } catch (e) {}
     try { kcRenderRankTabs(); if (document.getElementById('rankingBox').open) kcRenderRanking(); } catch (e) {}
   }
   // メニューの外の「🌐」ボタンは、設定の言語ボタンと同じ動きをする
@@ -1977,6 +1984,7 @@ applyBoardTheme();
 
     if (aiKothWinner || aiChess.game_over()) {
       try { kcShowGameEndAd(aiChess); } catch (e) {}
+      if (aiChess.history().length >= 4) kcMarkActive();
       if (aiKothWinner && aiThree && !aiChess.in_checkmate()) {
         statusEl.textContent = aiKothWinner === 'w'
           ? (LANG === 'ja' ? '⚡ 3回チェックしました！あなたの勝ちです！' : '⚡ You gave 3 checks. You won!')
@@ -2880,6 +2888,7 @@ applyBoardTheme();
       + '<p style="font-weight:700;margin:12px 0 4px;">⭐ ' + (isJa ? 'レーティング' : 'Ratings') + '</p>'
       + '<p style="font-size:0.85rem;margin:0 0 6px;">' + kcAllRatingsText(prof) + '</p>'
       + '<p style="font-size:0.85rem;color:#ccc;margin-bottom:12px;">' + wld + '</p>'
+      + kcProfileStreakHtml(prof, isJa)
       + kcProfileAiBadgesHtml(prof, isJa)
       + '<p style="font-weight:700;margin:12px 0 4px;">⏱ ' + (isJa ? '持ち時間別成績' : 'Stats by Time Control') + '</p>'
       + tcHtml
@@ -3392,6 +3401,100 @@ applyBoardTheme();
       }
       try { kcRenderAiLevels(); } catch (e) {}
     } catch (e) { console.warn('ai badge sync', e); }
+  }
+  // 🔥 毎日のストリーク：パズル・今日のパズル・対局・AI対局のどれかをした日を数える
+  //   ・1日だけ休んでも、月に1回は「お休み券」で自動的につながる（休んだ日は日数に足さない）
+  //   ・この端末に記録し、ログインしている人はプロフィールにも保存して、ほかの端末と合わせる
+  const KC_STREAK_KEY = 'kcStreak_v1';
+  function kcDayAdd(day, n) { return new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
+  function kcStreakLoad() {
+    try { const o = JSON.parse(localStorage.getItem(KC_STREAK_KEY) || 'null'); if (o && Array.isArray(o.days)) return { days: o.days, frozen: Array.isArray(o.frozen) ? o.frozen : [], best: o.best || 0 }; } catch (e) {}
+    return { days: [], frozen: [], best: 0 };
+  }
+  function kcStreakSave(st) {
+    const cut = kcDayAdd(kcJstDay(), -400);
+    st.days = [...new Set(st.days)].filter(d => typeof d === 'string' && d >= cut).sort();
+    st.frozen = [...new Set(st.frozen)].filter(d => typeof d === 'string' && d >= cut).sort();
+    try { localStorage.setItem(KC_STREAK_KEY, JSON.stringify(st)); } catch (e) {}
+  }
+  // 今の連続日数。今日まだ何もしていなければ、昨日までで数える
+  function kcStreakCalc(st, today) {
+    today = today || kcJstDay();
+    const act = new Set(st.days), fr = new Set(st.frozen);
+    let d = act.has(today) ? today : kcDayAdd(today, -1), n = 0;
+    // 昨日だけ休んでいて、お休み券がまだあれば、今日やれば記録がつながるので、つながった数で見せる
+    if (!act.has(today) && !act.has(d) && !fr.has(d) && act.has(kcDayAdd(d, -1)) && !st.frozen.some(x => x.slice(0, 7) === d.slice(0, 7))) d = kcDayAdd(d, -1);
+    while (act.has(d) || fr.has(d)) { if (act.has(d)) n++; d = kcDayAdd(d, -1); }
+    return { cur: n, today: act.has(today) };
+  }
+  // 1日だけ休んだときの「お休み券」（休んだ日の月に1回まで）
+  function kcStreakTryFreeze(st, today) {
+    const y = kcDayAdd(today, -1), yy = kcDayAdd(today, -2);
+    const act = new Set(st.days), fr = new Set(st.frozen);
+    if (act.has(y) || fr.has(y) || !act.has(yy)) return false;
+    if (st.frozen.some(d => d.slice(0, 7) === y.slice(0, 7))) return false;
+    st.frozen.push(y); return true;
+  }
+  function kcStreakFreezeLeft(st) { const m = kcJstDay().slice(0, 7); return st.frozen.some(d => d.slice(0, 7) === m) ? 0 : 1; }
+  let kcStreakJustFroze = false;
+  function kcMarkActive() {
+    try {
+      const st = kcStreakLoad(), today = kcJstDay();
+      if (st.days.indexOf(today) !== -1) return;
+      if (kcStreakTryFreeze(st, today)) kcStreakJustFroze = true;
+      st.days.push(today);
+      const c = kcStreakCalc(st, today);
+      if (c.cur > st.best) st.best = c.cur;
+      kcStreakSave(st);
+      kcRenderStreakBar(true);
+      kcSyncStreak();
+    } catch (e) { console.warn('streak', e); }
+  }
+  function kcRenderStreakBar(bump) {
+    const el = document.getElementById('kcStreakBar');
+    if (!el) return;
+    const st = kcStreakLoad(), c = kcStreakCalc(st), ja = LANG === 'ja';
+    if (!st.days.length) { el.style.display = 'none'; return; }
+    el.style.display = 'flex';
+    const sub = c.today
+      ? (ja ? '今日もできました！また明日もやろう' : 'Done for today! See you tomorrow')
+      : (c.cur ? (ja ? 'パズルか対局を1つやると、記録がつながるよ' : 'Solve a puzzle or play a game to keep it going') : (ja ? 'パズルか対局を1つやって、新しい記録を始めよう' : 'Solve a puzzle or play a game to start a new streak'));
+    const fz = kcStreakJustFroze ? (ja ? '（お休み券を使って、記録がつながりました）' : ' (A streak freeze saved your streak.)') : '';
+    el.innerHTML = '<span class="kc-flame" style="' + (c.today ? '' : 'filter:grayscale(0.85);opacity:0.6;') + '">🔥</span>'
+      + '<div style="flex:1;min-width:0;"><div><span class="kc-sn">' + c.cur + '</span> ' + (ja ? '日連続' : 'day streak')
+      + ' <span class="kc-ssub">' + (ja ? '（最高 ' + st.best + ' 日）' : '(best ' + st.best + ')') + '</span></div>'
+      + '<div class="kc-ssub">' + sub + fz + '</div></div>'
+      + '<span class="kc-ssub" title="' + (ja ? 'お休み券：1日だけ休んでも、月に1回は記録がつながります' : 'Streak freeze: miss one day and your streak is saved, once a month') + '" style="white-space:nowrap;">🧊×' + kcStreakFreezeLeft(st) + '</span>';
+    if (bump && el.animate) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.04)' }, { transform: 'scale(1)' }], { duration: 450 });
+  }
+  // ログインしている人は、プロフィールの記録と合わせる（別の端末でやった日もつながる）
+  async function kcSyncStreak() {
+    const u = auth.currentUser;
+    if (!u) return;
+    try {
+      const snap = await get(ref(db, 'publicProfiles/' + u.uid + '/streak'));
+      const cur = snap.val() || {};
+      const st = kcStreakLoad();
+      const before = JSON.stringify(st);
+      st.days = st.days.concat(Array.isArray(cur.days) ? cur.days : []);
+      st.frozen = st.frozen.concat(Array.isArray(cur.frozen) ? cur.frozen : []);
+      kcStreakSave(st);
+      const c = kcStreakCalc(st);
+      st.best = Math.max(st.best || 0, cur.best || 0, c.cur);
+      kcStreakSave(st);
+      const out = { days: st.days.slice(-70), frozen: st.frozen.slice(-70), best: st.best, cur: c.cur, last: st.days.length ? st.days[st.days.length - 1] : '', at: Date.now() };
+      const same = JSON.stringify([out.days, out.frozen, out.best, out.cur]) === JSON.stringify([cur.days || [], cur.frozen || [], cur.best || 0, cur.cur]);
+      if (!same && out.days.length) await set(ref(db, 'publicProfiles/' + u.uid + '/streak'), out);
+      if (before !== JSON.stringify(st)) kcRenderStreakBar(false);
+    } catch (e) { console.warn('streak sync', e); }
+  }
+  // プロフィールに出す「🔥 N日連続」（最後にやった日が昨日より前なら、0日として出す）
+  function kcProfileStreakHtml(prof, isJa) {
+    const s = prof && prof.streak;
+    if (!s || !Array.isArray(s.days) || !s.days.length) return '';
+    const c = kcStreakCalc({ days: s.days, frozen: Array.isArray(s.frozen) ? s.frozen : [], best: s.best || 0 });
+    const best = Math.max(s.best || 0, c.cur);
+    return '<p style="font-size:0.9rem;margin:0 0 12px;">🔥 ' + (isJa ? ('連続 <b>' + c.cur + '</b> 日（最高 ' + best + ' 日）') : ('<b>' + c.cur + '</b>-day streak (best ' + best + ')')) + '</p>';
   }
   function kcRenderAiLevels() {
     const grid = document.getElementById('aiLevelGrid');
@@ -5910,6 +6013,7 @@ const PIECE_IMG = {
       const rKey = kcRatingKey(m);
       const [myP, oppP] = await Promise.all([get(ref(db, 'publicProfiles/' + user.uid)), get(ref(db, 'publicProfiles/' + oppUid))]);
       const myR = kcRatingOf(myP.val() || {}, rKey), oppR = kcRatingOf(oppP.val() || {}, rKey);
+      kcMarkActive();
       await set(ref(db, 'matchHistory/' + user.uid + '/' + matchId), {
         opponentUid: oppUid,
         opponentName: (oppP.val() || {}).username || '?',
@@ -6009,6 +6113,7 @@ const PIECE_IMG = {
       await set(ref(db, 'privateStats/' + user.uid + '/openings/' + openingName), (privSnap.val() || 0) + 1);
     }
 
+    kcMarkActive();
     await set(ref(db, 'matchHistory/' + user.uid + '/' + matchId), {
       opponentUid: oppUid,
       opponentName: oppProfile.username || '?',
@@ -10497,6 +10602,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
 
   let kcPzSolvedCount = 0; // 広告用:この起動中に解いたパズルの数
   function onPuzzleSolved() {
+    kcMarkActive();
     const usedHint = puzzleState.hintUsed;
     puzzleState.hintSq = null;
     if (!usedHint) puzzleState.streak++; // ヒントを使ったときは、ストリークは増やさない（途切れもしない）
@@ -10787,6 +10893,9 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
   try {
     document.getElementById('rankingBox').addEventListener('toggle', (e) => { if (e.target.open) { kcRenderRankTabs(); kcRenderRanking(); } });
     kcRenderRankTabs();
+    onAuthStateChanged(auth, (usr) => { if (usr) kcSyncStreak(); });
+    kcRenderStreakBar(false);
+    setInterval(() => kcRenderStreakBar(false), 60000);
     onAuthStateChanged(auth, (usr) => { if (usr) kcSyncAiBadges(); if (document.getElementById('rankingBox').open) kcRenderRanking(); });
   } catch (e) {}
   // ===== ここまでランキング =====
@@ -10927,6 +11036,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
   }
   async function kcDailyFinish(ok) {
     kcDaily.done = true; kcDaily.ok = ok; kcDaily.ms = Date.now() - kcDaily.t0;
+    kcMarkActive();
     clearInterval(kcDaily.timer); kcDailyTick();
     kcDailySaveLocal(kcDaily.day, { ok, ms: kcDaily.ms });
     const sv = document.getElementById('dailyStreakVal'); if (sv) sv.textContent = kcDailyStreak(kcDaily.day);
