@@ -551,7 +551,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 </details>
 <details class="box" id="rankingBox" style="padding:8px;">
   <summary data-ja="🏆 ランキング" data-en="🏆 Rankings">🏆 ランキング</summary>
-  <p style="font-size:0.85rem;color:var(--text-muted);" data-ja="AIチャレンジのバッジの数と、対局の種類ごとのレートで、みんなの順位を見られます（ログインしている人だけが載ります）。" data-en="See everyone's rank by AI Challenge badges and by rating for each type of game (only logged-in players are listed).">AIチャレンジのバッジの数と、対局の種類ごとのレートで、みんなの順位を見られます（ログインしている人だけが載ります）。</p>
+  <p style="font-size:0.85rem;color:var(--text-muted);" data-ja="AIチャレンジのバッジの数と、対局の種類ごとのレートで、みんなの順位を見られます。メールアドレスがなくても、ゲストで始めればバッジのランキングに参加できます（ゲストの対局はノーレートなので、レートのランキングには載りません）。" data-en="See everyone's rank by AI Challenge badges and by rating for each type of game. No email needed: start as a guest to join the badge ranking (guest games are unrated, so guests don't appear in the rating rankings).">AIチャレンジのバッジの数と、対局の種類ごとのレートで、みんなの順位を見られます。メールアドレスがなくても、ゲストで始めればバッジのランキングに参加できます（ゲストの対局はノーレートなので、レートのランキングには載りません）。</p>
   <div id="rankTabs" style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin:6px 0;"></div>
   <div id="rankList"></div>
 </details>
@@ -10683,7 +10683,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     const u = auth.currentUser;
     const note = (t) => { const d = document.createElement('div'); d.style.cssText = 'font-size:0.85rem;color:var(--text-muted);text-align:center;margin:6px 0;'; d.textContent = t; list.appendChild(d); };
     list.innerHTML = '';
-    if (!u) { note(ja ? 'ログインすると、ランキングを見られます。' : 'Log in to see the rankings.'); return; }
+    if (!u) { note(ja ? 'ログインするか、ゲストで始めると、ランキングを見られます（メールアドレスはいりません）。' : 'Log in or start as a guest to see the rankings (no email needed).'); return; }
     if (!kcRankCache || Date.now() - kcRankAt > 60000) {
       note(ja ? '読み込み中…' : 'Loading…');
       try { const snap = await get(ref(db, 'publicProfiles')); kcRankCache = snap.val() || {}; kcRankAt = Date.now(); }
@@ -10695,7 +10695,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
       if (!p || !p.username) return;
       if (kcRankTab === 'ai') {
         const a = p.aiBadges;
-        if (a && a.n > 0) rows.push({ uid, name: p.username, v: a.n, sub: a.max || 0, at: a.at || 0, text: '🏅 ' + a.n + ' / ' + KC_AI_LEVELS.length });
+        if (a && a.n > 0) rows.push({ uid, name: p.username + (p.isAnonymous ? ' 👤' : ''), v: a.n, sub: a.max || 0, at: a.at || 0, text: '🏅 ' + a.n + ' / ' + KC_AI_LEVELS.length });
       } else {
         const g = kcTcGames(p, kcRankTab);
         if (g > 0) rows.push({ uid, name: p.username, v: kcRatingOf(p, kcRankTab), sub: g, at: 0, text: String(kcRatingOf(p, kcRankTab)) });
