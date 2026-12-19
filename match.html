@@ -253,6 +253,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <span data-ja="プレムーブ（相手の番に次の手を予約）" data-en="Premoves" style="font-size:0.85rem;color:var(--text);">プレムーブ（相手の番に次の手を予約）</span>
     <button id="premoveBtn" type="button">✔</button>
   </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+    <span data-ja="通信対局で指したら、次の自分の番の対局へ自動で移る" data-en="After a correspondence move, go to your next game automatically" style="font-size:0.85rem;color:var(--text);">通信対局で指したら、次の自分の番の対局へ自動で移る</span>
+    <button id="autoNextBtn" type="button">✔</button>
+  </div>
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
     <span data-ja="ナイトモード" data-en="Night Mode" style="font-size:0.85rem;color:var(--text);">ナイトモード</span>
     <button id="themeBtn">🌙</button>
@@ -710,7 +714,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 
   <div class="box" id="gameBox" style="display:none;padding:6px;border:none;background:transparent;">
-    <button id="backToListBtn" data-ja="← 対局一覧に戻る" data-en="← Back to Games List" style="margin-bottom:8px;">← 対局一覧に戻る</button>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+      <button id="backToListBtn" data-ja="← 対局一覧に戻る" data-en="← Back to Games List" style="margin:0;">← 対局一覧に戻る</button>
+      <button id="kcNextGameBtn" type="button" style="display:none;margin:0;background:#2e7d32;"></button>
+    </div>
+    <div id="kcAutoNextBar" style="display:none;margin:0 0 8px;padding:8px 12px;border-radius:10px;background:#e8f5e9;border:1px solid #81c784;color:#1b5e20;font-size:0.9rem;align-items:center;gap:8px;"></div>
     <p><strong data-ja="対局中" data-en="Current Match">対局中</strong></p>
     <div style="display:flex;align-items:center;gap:8px;">
       <img id="oppAvatarImg" style="display:none;width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0;background:rgba(90,58,24,0.1);" alt="">
@@ -1250,6 +1258,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
     try { kcApplyHints(); } catch (e) {}
     try { kcApplyConfirmBtn(); } catch (e) {}
     try { kcApplyPremoveBtn(); } catch (e) {}
+    try { kcApplyAutoNextBtn(); kcRenderNextGameBtn(); } catch (e) {}
     try { kcRenderAiLevels(); } catch (e) {}
     try { kcRenderStreakBar(false); } catch (e) {}
     try { kcRenderRankTabs(); if (document.getElementById('rankingBox').open) kcRenderRanking(); } catch (e) {}
@@ -1508,6 +1517,23 @@ applyBoardTheme();
       kcApplyPremoveBtn();
     });
     try { kcApplyPremoveBtn(); } catch (e) {}
+  }
+  // ▶ 通信対局で指したら、次の自分の番の対局へ自動で移る
+  let kcAutoNextOn = true;
+  try { kcAutoNextOn = localStorage.getItem('kcAutoNext') !== 'off'; } catch (e) {}
+  function kcApplyAutoNextBtn() {
+    const b = document.getElementById('autoNextBtn');
+    if (!b) return;
+    let ja = false; try { ja = localStorage.getItem('selectedLang') === 'ja'; } catch (e) {}
+    b.textContent = kcAutoNextOn ? (ja ? '✔ 使う' : '✔ On') : (ja ? '使わない' : 'Off');
+  }
+  { const ab = document.getElementById('autoNextBtn');
+    if (ab) ab.addEventListener('click', () => {
+      kcAutoNextOn = !kcAutoNextOn;
+      try { localStorage.setItem('kcAutoNext', kcAutoNextOn ? 'on' : 'off'); } catch (e) {}
+      kcApplyAutoNextBtn();
+    });
+    try { kcApplyAutoNextBtn(); } catch (e) {}
   }
   function getAudioCtx() {
     if (!kcSoundOn) throw new Error('sound off'); // 音がオフのときは鳴らさない(呼び出し側はすべてtry/catchで囲んである)
@@ -5142,6 +5168,7 @@ await set(ref(db, 'matches/' + matchId), {
   }
 
   function renderActiveMatchesList() {
+    try { kcRenderNextGameBtn(); } catch (e) {}
     // 駒の動きの部品(chess.js)がまだ読めていなければ、少し待ってからかき直す（盤が空になるのを防ぐ）
     if (typeof Chess === 'undefined') { setTimeout(renderActiveMatchesList, 800); return; }
     const box = document.getElementById('activeMatchesBox');
@@ -5351,6 +5378,7 @@ await set(ref(db, 'matches/' + matchId), {
             myName: myC === 'w' ? m.whiteName : m.blackName,
             myColor: myC,
             variant: m.variant || null,
+            tc: m.timeControl || null,
             turn: m.turn,
             fen: m.fen,
             status: m.status,
@@ -5371,7 +5399,60 @@ await set(ref(db, 'matches/' + matchId), {
 
   let oppPresenceUnsub = null;
 
+  // ▶ 次の自分の番の対局（今開いている対局以外）。早指しの対局を先に、そのあとは一覧の順
+  function kcMyTurnIds(exclude) {
+    return Object.keys(activeMatchSummaries).filter(id => {
+      const s = activeMatchSummaries[id];
+      return id !== exclude && kcCurrentIds.has(id) && s && s.phase === 'active' && s.status === 'active' && s.turn === s.myColor;
+    }).sort((a, b) => (activeMatchSummaries[a].tc === 'correspondence' ? 1 : 0) - (activeMatchSummaries[b].tc === 'correspondence' ? 1 : 0));
+  }
+  function kcRenderNextGameBtn() {
+    const b = document.getElementById('kcNextGameBtn');
+    if (!b) return;
+    const ids = myMatchId ? kcMyTurnIds(myMatchId) : [];
+    if (!ids.length) { b.style.display = 'none'; return; }
+    const ja = LANG === 'ja';
+    b.textContent = (ja ? '次の対局へ ▶（あなたの番 ' : 'Next game ▶ (your turn: ') + ids.length + (ja ? '局）' : ')');
+    b.style.display = '';
+    b.onclick = () => { const u = auth.currentUser; const id = kcMyTurnIds(myMatchId)[0]; if (u && id) { kcCancelAutoNext(); openMatch(u, id); } };
+  }
+  let kcAutoNextTimer = null;
+  function kcCancelAutoNext() {
+    if (kcAutoNextTimer) { clearInterval(kcAutoNextTimer); kcAutoNextTimer = null; }
+    const bar = document.getElementById('kcAutoNextBar'); if (bar) bar.style.display = 'none';
+  }
+  // 通信対局で指したあと、ほかに自分の番の対局があれば、少し待ってから自動で移る（「ここに残る」で取り消せる）
+  function kcStartAutoNext(user, fromMatchId) {
+    kcCancelAutoNext();
+    if (!kcAutoNextOn || !kcMyTurnIds(fromMatchId).length) return;
+    const bar = document.getElementById('kcAutoNextBar');
+    if (!bar) return;
+    let left = 3;
+    const draw = () => {
+      const ja = LANG === 'ja';
+      const s = activeMatchSummaries[kcMyTurnIds(fromMatchId)[0]] || {};
+      bar.innerHTML = '';
+      const t = document.createElement('span'); t.style.flex = '1';
+      t.textContent = ja ? ('✅ 指しました。' + left + '秒後に次の対局（' + (s.oppName || '?') + 'さん）へ移ります') : ('✅ Move sent. Going to your next game (vs ' + (s.oppName || '?') + ') in ' + left + 's');
+      const stay = document.createElement('button'); stay.type = 'button'; stay.style.cssText = 'margin:0;padding:4px 10px;font-size:0.8rem;';
+      stay.textContent = ja ? 'ここに残る' : 'Stay here';
+      stay.onclick = () => kcCancelAutoNext();
+      bar.appendChild(t); bar.appendChild(stay);
+      bar.style.display = 'flex';
+    };
+    draw();
+    kcAutoNextTimer = setInterval(() => {
+      left--;
+      if (myMatchId !== fromMatchId) { kcCancelAutoNext(); return; }
+      if (left > 0) { draw(); return; }
+      const id = kcMyTurnIds(fromMatchId)[0];
+      kcCancelAutoNext();
+      if (id) openMatch(user, id);
+    }, 1000);
+  }
+
   function closeOpenedMatch() {
+    kcCancelAutoNext();
     kcPremoves = [];
     // 終わった対局を開いて見てから戻ったら、確認したことにして一覧から消す（再戦の申し込みが来ているときは残す）
     try {
@@ -5398,12 +5479,14 @@ await set(ref(db, 'matches/' + matchId), {
 
   function openMatch(user, matchId) {
     if (!user || !matchId) return;
+    kcCancelAutoNext();
     ['rematchBtn', 'rematchAcceptArea', 'matchReadyBtn'].forEach((id) => { const el = document.getElementById(id); if (el) el.remove(); });
     if (openedMatchUnsub) { openedMatchUnsub(); openedMatchUnsub = null; }
     if (oppPresenceUnsub) { oppPresenceUnsub(); oppPresenceUnsub = null; }
     kcOppOfflineSince = null;
     myMatchId = matchId;
     boardPly = null;
+    try { kcRenderNextGameBtn(); } catch (e) {}
     const oppAvatarReset = document.getElementById('oppAvatarImg');
     if (oppAvatarReset) oppAvatarReset.style.display = 'none';
     document.getElementById('gameBox').style.display = 'block';
@@ -9821,6 +9904,7 @@ const PIECE_IMG = {
           return;
         }
         fpRecordMove(matchId, user.uid, elapsed);
+        if (m.timeControl === 'correspondence' && !patch.status && !condReply) { try { kcStartAutoNext(user, matchId); } catch (e) {} }
 
       } else {
         renderMiniBoard(m, user, matchId);
