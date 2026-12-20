@@ -2020,6 +2020,7 @@ applyBoardTheme();
         // 🏅 ふつうのルールで、待ったを使わずに勝ったら、そのレベルのバッジ
         if (iWon && !aiKoth && !aiThree) {
           if (aiUndoUsed) statusEl.textContent += LANG === 'ja' ? '（「待った」を使ったので、バッジはなしだよ）' : ' (You used a takeback, so no badge this time.)';
+          else if (aiSfFallback && aiLevel.key === 'sf') statusEl.textContent += LANG === 'ja' ? '（この対局は、強いAIがうまく動かなかった手があったので、バッジはなしだよ。もう一度ためしてね）' : ' (The strong AI did not respond on some moves in this game, so no badge this time. Please try again.)';
           else {
             if (!aiBadgeDone) { aiBadgeDone = true; kcAiMarkBeaten(aiLevel.lv); kcRenderAiLevels(); }
             statusEl.textContent += LANG === 'ja' ? ('🏅 レベル' + aiLevel.lv + 'をクリア！バッジをゲット！') : (' 🏅 Level ' + aiLevel.lv + ' cleared! Badge earned!');
@@ -2032,7 +2033,8 @@ applyBoardTheme();
     } else {
       statusEl.textContent = (LANG === 'ja' ? '🤖 レベル' + aiLevel.lv + '（' + aiLevel.ja + '）| ' : '🤖 Level ' + aiLevel.lv + ' (' + aiLevel.en + ') | ')
         + (aiKoth ? (LANG === 'ja' ? '👑 King of the Hill | ' : '👑 King of the Hill | ') : '')
-        + (aiThree ? kcThreeLabel(kcCheckCount(aiMoveHistory, 'w'), kcCheckCount(aiMoveHistory, 'b'), { ja: 'AI', en: 'AI' }) : '') + (aiChess.turn() === 'w'
+        + (aiThree ? kcThreeLabel(kcCheckCount(aiMoveHistory, 'w'), kcCheckCount(aiMoveHistory, 'b'), { ja: 'AI', en: 'AI' }) : '')
+        + (aiSfFallback && aiDifficulty === 'sf' ? (LANG === 'ja' ? '⚠️ 強いAIが一部動かず | ' : '⚠️ Strong AI skipped a move | ') : '') + (aiChess.turn() === 'w'
         ? (LANG === 'ja' ? 'あなたの番です' : 'Your turn')
         : (LANG === 'ja' ? 'AIが考え中...' : 'AI is thinking...'));
       document.getElementById('aiReportToggleBtn').style.display = 'none';
@@ -3181,10 +3183,18 @@ applyBoardTheme();
               if (gen !== aiGen || !aiChess) return; // 待ったをしたら、AIは指さない
               // 中級：相手の次の手まで読む（取ったらすぐ詰まされる駒は取らない）
               // 上級：Stockfish（動かないときは中級と同じ読みで指す）
+              // レベル3〜8：Stockfish の読み込みが終わるまで待ってから考える（遅い端末で、最初の手が簡易AIにならないように）
+              if (aiDifficulty === 'sf' && !sfReady) await sfWaitReady(25000);
+              if (gen !== aiGen || !aiChess) return;
               let aiMove = aiDifficulty === 'sf'
                 ? await stockfishPickMove(aiChess.fen(), aiLevel.ms || 400, aiLevel.skill)
                 : aiPickMove(aiChess, aiDifficulty === 'medium' ? 'hard' : aiDifficulty);
-              if (!aiMove && aiDifficulty === 'sf' && aiChess && !aiChess.game_over()) aiMove = aiPickMove(aiChess, 'hard');
+              if (!aiMove && aiDifficulty === 'sf' && aiChess && !aiChess.game_over()) {
+                // Stockfish が答えなかった手は簡易AIで指す。その対局はバッジの対象外にし、次の手のためにエンジンを作り直す
+                aiSfFallback = true;
+                if (sfWorkerFailed) sfReset();
+                aiMove = aiPickMove(aiChess, 'hard');
+              }
               if (gen !== aiGen || !aiChess) return;
               if (aiKoth && aiDifficulty !== 'easy') aiMove = aiKothAdjust(aiChess, aiMove);
               if (aiThree && aiDifficulty !== 'easy') aiMove = aiThreeAdjust(aiChess, aiMove, aiMoveHistory);
@@ -3392,7 +3402,7 @@ applyBoardTheme();
     { lv: 8, key: 'sf', skill: 20, ms: 700, ja: '最強', en: 'Max' }
   ];
   let aiLevel = KC_AI_LEVELS[0];
-  let aiUndoUsed = false, aiBadgeDone = false;
+  let aiUndoUsed = false, aiBadgeDone = false, aiSfFallback = false;
   function kcAiBeaten() { try { const a = JSON.parse(localStorage.getItem('kcAiBeaten') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function kcAiMarkBeaten(lv) { try { const a = kcAiBeaten(); if (a.indexOf(lv) === -1) { a.push(lv); localStorage.setItem('kcAiBeaten', JSON.stringify(a)); } } catch (e) {} try { kcSyncAiBadges(); } catch (e) {} }
   // 🏅 プロフィールに出すAIチャレンジのバッジ（レベル1〜8のうち、クリアしたものを金色で）
@@ -3538,7 +3548,7 @@ applyBoardTheme();
   function startAiGame(level) {
     aiGen++;
     aiLevel = KC_AI_LEVELS.find(L => L.lv === level) || KC_AI_LEVELS.find(L => L.key === level) || KC_AI_LEVELS[0];
-    aiUndoUsed = false; aiBadgeDone = false;
+    aiUndoUsed = false; aiBadgeDone = false; aiSfFallback = false;
     const difficulty = aiLevel.key;
     { const kt = document.getElementById('aiKothToggle'); aiKoth = !!(kt && kt.checked); }
     { const tt = document.getElementById('aiThreeToggle'); aiThree = !aiKoth && !!(tt && tt.checked); }
@@ -6792,7 +6802,7 @@ const PIECE_IMG = {
         try { worker.postMessage('stop'); } catch (e) {}
         sfDiag.timeouts++;
         wrappedResolve({ uci: null, score: 0 });
-      }, (movetimeMs || 250) + 3000);
+      }, (movetimeMs || 250) + 6000);
     });
   }
 
