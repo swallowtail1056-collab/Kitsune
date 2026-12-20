@@ -95,7 +95,7 @@ img#profilePhoto { border:2px solid var(--brown); border-radius:50%; width:60px;
  html { touch-action: manipulation; }
 .sq.drag-over { box-shadow: inset 0 0 0 4px rgba(255, 196, 0, 0.95); }
 .drag-lift-piece {
-  position: fixed;
+  position: absolute; /* fixed だと、iPhone の Safari で指から離れた場所に出ることがあるので、ページの座標で置く */
   z-index: 9999;
   pointer-events: none;
   filter: drop-shadow(0 10px 14px rgba(0,0,0,0.45));
@@ -12305,8 +12305,10 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     if (dragCtx.cloneEl) {
       const w = dragCtx.cloneEl.offsetWidth || 40;
       const h = dragCtx.cloneEl.offsetHeight || 40;
-      dragCtx.cloneEl.style.left = (e.clientX - w / 2) + 'px';
-      dragCtx.cloneEl.style.top = (e.clientY - h / 2 - DRAG_LIFT_OFFSET_Y) + 'px';
+      const px = e.clientX + (window.scrollX || window.pageXOffset || 0);
+      const py = e.clientY + (window.scrollY || window.pageYOffset || 0);
+      dragCtx.cloneEl.style.left = (px - w / 2) + 'px';
+      dragCtx.cloneEl.style.top = (py - h / 2 - DRAG_LIFT_OFFSET_Y) + 'px';
     }
   }
 
@@ -12348,8 +12350,8 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     clone.className = 'drag-lift-piece';
     clone.style.width = rect.width + 'px';
     clone.style.height = rect.height + 'px';
-    clone.style.left = rect.left + 'px';
-    clone.style.top = (rect.top - DRAG_LIFT_OFFSET_Y) + 'px';
+    clone.style.left = (rect.left + (window.scrollX || window.pageXOffset || 0)) + 'px';
+    clone.style.top = (rect.top + (window.scrollY || window.pageYOffset || 0) - DRAG_LIFT_OFFSET_Y) + 'px';
     document.body.appendChild(clone);
     img.style.opacity = '0';
     dragCtx = { boardId: boardEl.id, fromSq: sq, cloneEl: clone, origImg: img, startX: e.clientX, startY: e.clientY, moved: false };
