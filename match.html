@@ -3423,6 +3423,8 @@ applyBoardTheme();
       try { kcRenderAiLevels(); } catch (e) {}
     } catch (e) { console.warn('ai badge sync', e); }
   }
+  // ストリークの「1日」は、その人の国の日付で数える（日本時間だと、モロッコなどでは夕方に日付が変わってしまうため）
+  function kcLocalDay() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   // 🔥 毎日のストリーク：パズル・今日のパズル・対局・AI対局のどれかをした日を数える
   //   ・1日だけ休んでも、月に1回は「お休み券」で自動的につながる（休んだ日は日数に足さない）
   //   ・この端末に記録し、ログインしている人はプロフィールにも保存して、ほかの端末と合わせる
@@ -3433,14 +3435,14 @@ applyBoardTheme();
     return { days: [], frozen: [], best: 0 };
   }
   function kcStreakSave(st) {
-    const cut = kcDayAdd(kcJstDay(), -400);
+    const cut = kcDayAdd(kcLocalDay(), -400);
     st.days = [...new Set(st.days)].filter(d => typeof d === 'string' && d >= cut).sort();
     st.frozen = [...new Set(st.frozen)].filter(d => typeof d === 'string' && d >= cut).sort();
     try { localStorage.setItem(KC_STREAK_KEY, JSON.stringify(st)); } catch (e) {}
   }
   // 今の連続日数。今日まだ何もしていなければ、昨日までで数える
   function kcStreakCalc(st, today) {
-    today = today || kcJstDay();
+    today = today || kcLocalDay();
     const act = new Set(st.days), fr = new Set(st.frozen);
     let d = act.has(today) ? today : kcDayAdd(today, -1), n = 0;
     // 昨日だけ休んでいて、お休み券がまだあれば、今日やれば記録がつながるので、つながった数で見せる
@@ -3456,11 +3458,11 @@ applyBoardTheme();
     if (st.frozen.some(d => d.slice(0, 7) === y.slice(0, 7))) return false;
     st.frozen.push(y); return true;
   }
-  function kcStreakFreezeLeft(st) { const m = kcJstDay().slice(0, 7); return st.frozen.some(d => d.slice(0, 7) === m) ? 0 : 1; }
+  function kcStreakFreezeLeft(st) { const m = kcLocalDay().slice(0, 7); return st.frozen.some(d => d.slice(0, 7) === m) ? 0 : 1; }
   let kcStreakJustFroze = false;
   function kcMarkActive() {
     try {
-      const st = kcStreakLoad(), today = kcJstDay();
+      const st = kcStreakLoad(), today = kcLocalDay();
       if (st.days.indexOf(today) !== -1) return;
       if (kcStreakTryFreeze(st, today)) kcStreakJustFroze = true;
       st.days.push(today);
