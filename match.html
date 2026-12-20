@@ -2154,8 +2154,8 @@ applyBoardTheme();
   // 👑 King of the Hill：キングが中央の4マスに着いたら勝ち
   const KC_KOTH_SQ = ['d4', 'd5', 'e4', 'e5'];
   function kcKothWinMove(mv) { return !!mv && mv.piece === 'k' && KC_KOTH_SQ.indexOf(mv.to) !== -1; }
-  function kcIsVariant(v) { return v === 'koth' || v === '3check' || v === 'c960' || v === 'rk' || v === 'atomic' || v === 'anti' || v === 'horde'; }
-  function kcVariantTag(v, ja) { return v === 'koth' ? '👑 King of the Hill' : v === '3check' ? (ja ? '⚡ スリーチェック' : '⚡ Three-check') : v === 'c960' ? '🎲 Chess960' : v === 'rk' ? (ja ? '🏁 レーシングキングズ' : '🏁 Racing Kings') : v === 'atomic' ? (ja ? '💥 アトミック' : '💥 Atomic') : v === 'anti' ? (ja ? '🙃 アンチチェス' : '🙃 Antichess') : v === 'horde' ? (ja ? '🐜 ホード' : '🐜 Horde') : ''; }
+  function kcIsVariant(v) { return v === 'koth' || v === '3check' || v === 'c960' || v === 'rk' || v === 'atomic' || v === 'anti' || v === 'horde' || v === 'zh'; }
+  function kcVariantTag(v, ja) { return v === 'koth' ? '👑 King of the Hill' : v === '3check' ? (ja ? '⚡ スリーチェック' : '⚡ Three-check') : v === 'c960' ? '🎲 Chess960' : v === 'rk' ? (ja ? '🏁 レーシングキングズ' : '🏁 Racing Kings') : v === 'atomic' ? (ja ? '💥 アトミック' : '💥 Atomic') : v === 'anti' ? (ja ? '🙃 アンチチェス' : '🙃 Antichess') : v === 'horde' ? (ja ? '🐜 ホード' : '🐜 Horde') : v === 'zh' ? (ja ? '🏠 クレイジーハウス' : '🏠 Crazyhouse') : ''; }
   // 🏁 レーシングキングズ：ポーンなし。チェックをかける手は指せない。自分のキングを先に8段目に着けたら勝ち
   // （白が先に着いたら、黒はあと1手だけ指せる。そこで黒も着いたら引き分け）
   const KC_RK_START = '8/8/8/8/8/8/krbnNBRK/qrbnNBRQ w - - 0 1';
@@ -2207,6 +2207,10 @@ applyBoardTheme();
     const V = variant;
     const FILES = 'abcdefgh';
     let B, turn, cast, ep, half, full;
+    // 🏠 クレイジーハウス：持ち駒（取った駒）と、成ってできた駒の印（取られるとポーンに戻る）
+    const ZH = V === 'zh';
+    let pocket = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+    let prom = new Array(64).fill(false);
     const hist = [];
     const sqName = (i) => FILES[i & 7] + (8 - (i >> 3));
     const sqIdx = (s) => (8 - parseInt(s[1], 10)) * 8 + FILES.indexOf(s[0]);
@@ -2215,11 +2219,18 @@ applyBoardTheme();
     function load(f) {
       const parts = (f || (V === 'horde' ? KC_HORDE_START : 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')).trim().split(/\s+/);
       B = new Array(64).fill(null);
+      prom = new Array(64).fill(false);
+      pocket = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+      let boardPart = parts[0], pk = '';
+      const bm = boardPart.match(/^([^\[]*)\[([^\]]*)\]$/);
+      if (bm) { boardPart = bm[1]; pk = bm[2]; }
       let i = 0;
-      for (const ch of parts[0]) {
+      for (const ch of boardPart) {
         if (ch === '/') continue;
-        if (/\d/.test(ch)) i += parseInt(ch, 10); else B[i++] = ch;
+        if (ch === '~') { if (i > 0) prom[i - 1] = true; continue; }
+        if (/\d/.test(ch)) i += parseInt(ch, 10); else if (i < 64) B[i++] = ch;
       }
+      for (const ch of pk) { const t = ch.toLowerCase(); if ('pnbrq'.indexOf(t) !== -1) pocket[ch === t ? 'b' : 'w'][t]++; }
       turn = parts[1] || 'w';
       cast = (V === 'anti') ? '' : ((parts[2] && parts[2] !== '-') ? parts[2] : '');
       ep = (parts[3] && parts[3] !== '-') ? sqIdx(parts[3]) : -1;
@@ -2231,9 +2242,14 @@ applyBoardTheme();
       let s = '';
       for (let r = 0; r < 8; r++) {
         let e = 0;
-        for (let c = 0; c < 8; c++) { const p = B[r * 8 + c]; if (!p) e++; else { if (e) { s += e; e = 0; } s += p; } }
+        for (let c = 0; c < 8; c++) { const p = B[r * 8 + c]; if (!p) e++; else { if (e) { s += e; e = 0; } s += p + (ZH && prom[r * 8 + c] ? '~' : ''); } }
         if (e) s += e;
         if (r < 7) s += '/';
+      }
+      if (ZH) {
+        let pk = '';
+        for (const c of ['w', 'b']) for (const t of ['q', 'r', 'b', 'n', 'p']) pk += (c === 'w' ? t.toUpperCase() : t).repeat(pocket[c][t]);
+        s += '[' + pk + ']';
       }
       return s + ' ' + turn + ' ' + (cast || '-') + ' ' + (ep >= 0 ? sqName(ep) : '-') + ' ' + half + ' ' + full;
     }
@@ -2328,6 +2344,17 @@ applyBoardTheme();
           }
         }
       }
+      // 🏠 持ち駒を空いているマスに打つ（ポーンは1段目・8段目には打てない）
+      if (ZH) {
+        for (const t of ['p', 'n', 'b', 'r', 'q']) {
+          if (!pocket[me][t]) continue;
+          for (let i = 0; i < 64; i++) {
+            if (B[i]) continue;
+            if (t === 'p' && ((i >> 3) === 0 || (i >> 3) === 7)) continue;
+            out.push({ color: me, from: '@' + t, to: sqName(i), piece: t, captured: undefined, promotion: undefined, flags: 'd', _f: -1, _t: i, drop: t });
+          }
+        }
+      }
       // キャスリング（ふつうのチェスと同じ配置のときだけ）
       if (V !== 'anti') {
         const k = kingSq(me);
@@ -2345,8 +2372,27 @@ applyBoardTheme();
       return out;
     }
     function make(m) {
-      const st = { B: B.slice(), turn, cast, ep, half, full, m };
+      const st = { B: B.slice(), turn, cast, ep, half, full, m, pocket: ZH ? { w: Object.assign({}, pocket.w), b: Object.assign({}, pocket.b) } : null, prom: ZH ? prom.slice() : null };
       const me = turn, f = m._f, t = m._t;
+      if (m.drop) {
+        B[t] = me === 'w' ? m.drop.toUpperCase() : m.drop;
+        pocket[me][m.drop]--;
+        prom[t] = false;
+        ep = -1;
+        half = m.drop === 'p' ? 0 : half + 1;
+        if (me === 'b') full++;
+        turn = me === 'w' ? 'b' : 'w';
+        hist.push(st);
+        return;
+      }
+      if (ZH) {
+        // 取った駒は自分の持ち駒になる（成ってできた駒はポーンに戻る）
+        if (m.flags.indexOf('e') !== -1) pocket[me].p++;
+        else if (B[t] && colorOf(B[t]) !== me) pocket[me][prom[t] ? 'p' : typeOf(B[t])]++;
+        prom[t] = !!m.promotion || prom[f];
+        prom[f] = false;
+        if (m.flags.indexOf('e') !== -1) prom[t + (me === 'w' ? 8 : -8)] = false;
+      }
       let p = B[f];
       const capture = m.flags.indexOf('c') !== -1 || m.flags.indexOf('e') !== -1;
       B[f] = null;
@@ -2375,7 +2421,7 @@ applyBoardTheme();
       turn = me === 'w' ? 'b' : 'w';
       hist.push(st);
     }
-    function unmake() { const st = hist.pop(); if (!st) return null; B = st.B; turn = st.turn; cast = st.cast; ep = st.ep; half = st.half; full = st.full; return st.m; }
+    function unmake() { const st = hist.pop(); if (!st) return null; B = st.B; turn = st.turn; cast = st.cast; ep = st.ep; half = st.half; full = st.full; if (st.pocket) pocket = st.pocket; if (st.prom) prom = st.prom; return st.m; }
     const has = (c) => B.some(p => p && colorOf(p) === c);
     // 指せる手
     let cacheF = null, cacheL = null;
@@ -2407,7 +2453,8 @@ applyBoardTheme();
     }
     function sanOf(m, list) {
       let s;
-      if (m.flags.indexOf('k') !== -1) s = 'O-O';
+      if (m.drop) s = m.drop.toUpperCase() + '@' + m.to;
+      else if (m.flags.indexOf('k') !== -1) s = 'O-O';
       else if (m.flags.indexOf('q') !== -1) s = 'O-O-O';
       else {
         const P = m.piece.toUpperCase();
@@ -2521,7 +2568,8 @@ applyBoardTheme();
       },
       undo: () => { const st = hist[hist.length - 1]; if (!st) return null; unmake(); return st.res || null; },
       board: () => { const out = []; for (let r = 0; r < 8; r++) { const row = []; for (let c = 0; c < 8; c++) { const p = B[r * 8 + c]; row.push(p ? { type: typeOf(p), color: colorOf(p) } : null); } out.push(row); } return out; },
-      get: (s) => { const p = B[sqIdx(s)]; return p ? { type: typeOf(p), color: colorOf(p) } : null; },
+      get: (s) => { if (!/^[a-h][1-8]$/.test(String(s))) return null; const p = B[sqIdx(s)]; return p ? { type: typeOf(p), color: colorOf(p) } : null; },
+      pockets: () => ({ w: Object.assign({}, pocket.w), b: Object.assign({}, pocket.b) }),
       history: (o) => { const h = hist.map(x => x.res).filter(Boolean); return (o && o.verbose) ? h.map(x => Object.assign({}, x)) : h.map(x => x.san); },
       in_check: () => inCheck(turn),
       in_checkmate: () => false,
@@ -2534,7 +2582,7 @@ applyBoardTheme();
     };
     return g;
   }
-  const KC_ENGINE_VARS = ['atomic', 'anti', 'horde'];
+  const KC_ENGINE_VARS = ['atomic', 'anti', 'horde', 'zh'];
   function kcIsEngineVar(v) { return KC_ENGINE_VARS.indexOf(v) !== -1; }
   // 💥🙃🐜 の終局：勝った色と理由（まだ続くときは null）
   function kcVarOutcome(g) {
@@ -2674,10 +2722,10 @@ applyBoardTheme();
   // 対局履歴の変わり種マーク（変わり種の記録があればそれ、なければ終わり方から）
   function kcHistVariantMark(h) {
     const v = (h && h.variant) || (h && KC_VARIANT_KEYS_H.indexOf(h.ratingType) !== -1 ? h.ratingType : null);
-    if (v) return { koth: ' 👑', '3check': ' ⚡', c960: ' 🎲', rk: ' 🏁', atomic: ' 💥', anti: ' 🙃', horde: ' 🐜' }[v] || '';
+    if (v) return { koth: ' 👑', '3check': ' ⚡', c960: ' 🎲', rk: ' 🏁', atomic: ' 💥', anti: ' 🙃', horde: ' 🐜', zh: ' 🏠' }[v] || '';
     return h.endReason === 'koth' ? ' 👑' : h.endReason === 'threecheck' ? ' ⚡' : h.endReason === 'racing' ? ' 🏁' : '';
   }
-  const KC_VARIANT_KEYS_H = ['koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde'];
+  const KC_VARIANT_KEYS_H = ['koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde', 'zh'];
   const END_REASON_LABEL = {
     checkmate: { ja: 'チェックメイト', en: 'Checkmate' },
     resign: { ja: '相手の投了', en: 'Opponent resigned' },
@@ -2781,7 +2829,7 @@ applyBoardTheme();
 
   const TC_LABELS = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', correspondence: (LANG === 'ja' ? '通信対局' : 'Correspondence'),
     koth: '👑 King of the Hill', '3check': (LANG === 'ja' ? '⚡ スリーチェック' : '⚡ Three-check'), c960: '🎲 Chess960', rk: (LANG === 'ja' ? '🏁 レーシングキングズ' : '🏁 Racing Kings'),
-    atomic: (LANG === 'ja' ? '💥 アトミック' : '💥 Atomic'), anti: (LANG === 'ja' ? '🙃 アンチチェス' : '🙃 Antichess'), horde: (LANG === 'ja' ? '🐜 ホード' : '🐜 Horde') };
+    atomic: (LANG === 'ja' ? '💥 アトミック' : '💥 Atomic'), anti: (LANG === 'ja' ? '🙃 アンチチェス' : '🙃 Antichess'), horde: (LANG === 'ja' ? '🐜 ホード' : '🐜 Horde'), zh: (LANG === 'ja' ? '🏠 クレイジーハウス' : '🏠 Crazyhouse') };
   // 通信対局の1手の日数（1・3・7日）。前からある対局は3日
   const KC_DAY_MS = 24 * 60 * 60 * 1000;
   function kcCorrDays(x) { const d = x && Number(x.corrDays); return (d === 1 || d === 3 || d === 7) ? d : 3; }
@@ -4447,11 +4495,12 @@ applyBoardTheme();
         return { row, cb };
       };
       const atomicV = kcMkVarRow('atomicToggle', '💥 アトミック（駒を取ると周りが爆発・相手のキングを爆発させたら勝ち）', '💥 Atomic (captures explode · blow up the king to win)');
-      const antiV = kcMkVarRow('antiToggle', '🙃 アンチチェス（取れる駒は必ず取る・駒が全部なくなったら勝ち）', '🙃 Antichess (captures are forced · lose all your pieces to win)');
+      const antiV = kcMkVarRow('antiToggle', '🙃 アンチチェス（取れる駒は必ず取る・自分の駒が全部なくなったら勝ち）', '🙃 Antichess (captures are forced · get rid of all your own pieces to win)');
       const hordeV = kcMkVarRow('hordeToggle', '🐜 ホード（白はポーン36個の大群・黒は全部取れば勝ち）', '🐜 Horde (White is a horde of 36 pawns · Black wins by capturing them all)');
-      const atomicCheckbox = atomicV.cb, antiCheckbox = antiV.cb, hordeCheckbox = hordeV.cb;
+      const zhV = kcMkVarRow('zhToggle', '🏠 クレイジーハウス（取った駒を持ち駒にして、空いているマスに打てる）', '🏠 Crazyhouse (captured pieces join your side · drop them on any empty square)');
+      const atomicCheckbox = atomicV.cb, antiCheckbox = antiV.cb, hordeCheckbox = hordeV.cb, zhCheckbox = zhV.cb;
       const kcVarSync = (src) => {
-        const all = [kothCheckbox, threeCheckbox, c960Checkbox, rkCheckbox, atomicCheckbox, antiCheckbox, hordeCheckbox];
+        const all = [kothCheckbox, threeCheckbox, c960Checkbox, rkCheckbox, atomicCheckbox, antiCheckbox, hordeCheckbox, zhCheckbox];
         if (src && src.checked) all.forEach(cb => { if (cb !== src) cb.checked = false; });
       };
       kothCheckbox.onchange = () => kcVarSync(kothCheckbox);
@@ -4461,6 +4510,7 @@ applyBoardTheme();
       atomicCheckbox.onchange = () => kcVarSync(atomicCheckbox);
       antiCheckbox.onchange = () => kcVarSync(antiCheckbox);
       hordeCheckbox.onchange = () => kcVarSync(hordeCheckbox);
+      zhCheckbox.onchange = () => kcVarSync(zhCheckbox);
       threeRow.appendChild(threeCheckbox);
       threeRow.appendChild(threeLabel);
       tcPanel.appendChild(threeRow);
@@ -4469,6 +4519,7 @@ applyBoardTheme();
       tcPanel.appendChild(atomicV.row);
       tcPanel.appendChild(antiV.row);
       tcPanel.appendChild(hordeV.row);
+      tcPanel.appendChild(zhV.row);
 
       const fixedRowLabel = document.createElement('div');
       fixedRowLabel.style.cssText = 'font-size:0.75rem;color:var(--text-muted);margin-top:4px;';
@@ -4502,7 +4553,7 @@ applyBoardTheme();
             username: myName, sentAt: Date.now(), timeControl: opt.key, fixed: fixed,
             corrDays: opt.key === 'correspondence' ? (opt.days || 3) : null,
             rated: ratedCheckbox.checked, // 変わり種もレートあり・なしを選べる（レートは変わり種ごとに別）
-            variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : (c960Checkbox.checked ? 'c960' : (rkCheckbox.checked ? 'rk' : (atomicCheckbox.checked ? 'atomic' : (antiCheckbox.checked ? 'anti' : (hordeCheckbox.checked ? 'horde' : null))))))
+            variant: kothCheckbox.checked ? 'koth' : (threeCheckbox.checked ? '3check' : (c960Checkbox.checked ? 'c960' : (rkCheckbox.checked ? 'rk' : (atomicCheckbox.checked ? 'atomic' : (antiCheckbox.checked ? 'anti' : (hordeCheckbox.checked ? 'horde' : (zhCheckbox.checked ? 'zh' : null)))))))
           });
         } catch (err) {
           // 送れなかったときは、だまらずに理由を出す
@@ -4873,7 +4924,7 @@ await set(ref(db, 'matches/' + matchId), {
   function kcTcLabel(tc) { if (kcIsVariant(tc)) return kcVariantTag(tc, LANG === 'ja'); return tc === 'correspondence' ? (LANG === 'ja' ? '通信対局' : 'Correspondence') : (tc.charAt(0).toUpperCase() + tc.slice(1)); }
   // 変わり種の対局は、持ち時間に関係なく、その変わり種専用のレート（例：rk）を使う
   function kcRatingKey(m) { return (m && kcIsVariant(m.variant)) ? m.variant : ((m && m.timeControl) || 'rapid'); }
-  const KC_VARIANT_KEYS = ['koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde'];
+  const KC_VARIANT_KEYS = ['koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde', 'zh'];
   function kcTcGames(p, tc) { const s = (p && p.tcStats && p.tcStats[tc]) || {}; return (s.wins || 0) + (s.losses || 0) + (s.draws || 0); }
   function kcRatingOf(p, tc) {
     if (p && p.ratings && typeof p.ratings[tc] === 'number') return p.ratings[tc];
@@ -5106,7 +5157,7 @@ await set(ref(db, 'matches/' + matchId), {
       const row = document.createElement('div');
       row.className = 'list-item';
       const label = document.createElement('span');
-      label.textContent = info.username + (info.variant === 'koth' ? ' 👑' : info.variant === '3check' ? ' ⚡' : info.variant === 'c960' ? ' 🎲' : info.variant === 'rk' ? ' 🏁' : info.variant === 'atomic' ? ' 💥' : info.variant === 'anti' ? ' 🙃' : info.variant === 'horde' ? ' 🐜' : '') + (info.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '');
+      label.textContent = info.username + (info.variant === 'koth' ? ' 👑' : info.variant === '3check' ? ' ⚡' : info.variant === 'c960' ? ' 🎲' : info.variant === 'rk' ? ' 🏁' : info.variant === 'atomic' ? ' 💥' : info.variant === 'anti' ? ' 🙃' : info.variant === 'horde' ? ' 🐜' : info.variant === 'zh' ? ' 🏠' : '') + (info.rated === false ? (LANG === 'ja' ? '(ノーレート)' : ' (unrated)') : '');
       const btnGroup = document.createElement('span');
 
       const acceptBtn = document.createElement('button');
@@ -5829,6 +5880,7 @@ const PIECE_IMG = {
     if (m.variant === '3check') tags.push(['Variant', 'Three-check']);
     if (m.variant === 'atomic') tags.push(['Variant', 'Atomic']);
     if (m.variant === 'anti') tags.push(['Variant', 'Antichess']);
+    if (m.variant === 'zh') tags.push(['Variant', 'Crazyhouse']);
     if (m.variant === 'horde') { tags.push(['Variant', 'Horde']); tags.push(['SetUp', '1']); tags.push(['FEN', m.startFen || KC_HORDE_START]); }
     if (m.variant === 'c960') { tags.push(['Variant', 'Chess960']); if (m.startFen) { tags.push(['SetUp', '1']); tags.push(['FEN', m.startFen]); } }
     let body = '';
@@ -9004,6 +9056,44 @@ const PIECE_IMG = {
       }
   }
 
+  function kcRenderPockets(m, user, matchId, chessObj, boardEl, flipB, canDrop) {
+    const ids = ['kcPocketTop', 'kcPocketBottom'];
+    let top = document.getElementById(ids[0]), bot = document.getElementById(ids[1]);
+    if (m.variant !== 'zh' || !chessObj || !chessObj.pockets) { if (top) top.style.display = 'none'; if (bot) bot.style.display = 'none'; return; }
+    const mk = (id) => { const d = document.createElement('div'); d.id = id; d.style.cssText = 'display:flex;align-items:center;gap:4px;min-height:44px;padding:4px 6px;margin:4px 0;border-radius:10px;background:rgba(124,74,30,0.10);flex-wrap:wrap;'; return d; };
+    if (!top) { top = mk(ids[0]); boardEl.parentNode.insertBefore(top, boardEl); }
+    if (!bot) { bot = mk(ids[1]); boardEl.parentNode.insertBefore(bot, boardEl.nextSibling); }
+    const pk = chessObj.pockets();
+    const me = myColor || 'w', opp = me === 'w' ? 'b' : 'w';
+    const fill = (el, color, mine) => {
+      el.innerHTML = '';
+      el.style.display = 'flex';
+      const lab = document.createElement('span');
+      lab.style.cssText = 'font-size:0.78rem;opacity:0.8;margin-right:4px;white-space:nowrap;';
+      lab.textContent = mine ? (LANG === 'ja' ? '自分の持ち駒' : 'Your pocket') : (LANG === 'ja' ? '相手の持ち駒' : "Opponent's pocket");
+      el.appendChild(lab);
+      let any = false;
+      for (const t of ['q', 'r', 'b', 'n', 'p']) {
+        const n = pk[color][t];
+        if (!n) continue;
+        any = true;
+        const b = document.createElement('button');
+        b.type = 'button';
+        const sel = mine && selectedSquare === '@' + t;
+        b.style.cssText = 'position:relative;width:40px;height:40px;padding:0;margin:0;border-radius:8px;border:2px solid ' + (sel ? '#e0a100' : 'transparent') + ';background:' + (sel ? 'rgba(240,200,60,0.45)' : 'transparent') + ';cursor:' + (mine && canDrop ? 'pointer' : 'default') + ';';
+        const img = document.createElement('img');
+        img.src = PIECE_IMG[color + t.toUpperCase()];
+        img.style.cssText = 'width:100%;height:100%;pointer-events:none;';
+        b.appendChild(img);
+        if (n > 1) { const c = document.createElement('span'); c.textContent = n; c.style.cssText = 'position:absolute;right:-2px;bottom:-2px;background:#7c4a1e;color:#fff;border-radius:9px;font-size:0.7rem;line-height:1;padding:2px 5px;'; b.appendChild(c); }
+        if (mine && canDrop) b.onclick = () => { kcPendingMove = null; selectedSquare = (selectedSquare === '@' + t) ? null : '@' + t; renderMiniBoard(latestMatchData || m, user, matchId); };
+        el.appendChild(b);
+      }
+      if (!any) { const e = document.createElement('span'); e.style.cssText = 'font-size:0.78rem;opacity:0.55;'; e.textContent = LANG === 'ja' ? 'なし' : 'none'; el.appendChild(e); }
+    };
+    fill(top, opp, false);
+    fill(bot, me, true);
+  }
   function renderMiniBoard(m, user, matchId) {
     latestMatchData = m;
     const boardEl = document.getElementById('miniBoard');
@@ -9142,8 +9232,9 @@ const PIECE_IMG = {
       statusEl.textContent = (m.variant === 'koth' ? (LANG === 'ja' ? '👑 King of the Hill（キングを中央の4マスへ）| ' : '👑 King of the Hill (get your king to the center) | ') : '')
         + (m.variant === 'rk' ? (LANG === 'ja' ? '🏁 レーシングキングズ（キングを先に8段目へ・チェック禁止）| ' : '🏁 Racing Kings (race to the 8th rank · no checks) | ') : '')
         + (m.variant === 'atomic' ? (LANG === 'ja' ? '💥 アトミック（取ると周りが爆発・相手のキングを爆発させたら勝ち）| ' : '💥 Atomic (captures explode · blow up the king to win) | ') : '')
-        + (m.variant === 'anti' ? (LANG === 'ja' ? '🙃 アンチチェス（取れるときは必ず取る・駒が全部なくなったら勝ち）| ' : '🙃 Antichess (captures are forced · lose all your pieces to win) | ') : '')
+        + (m.variant === 'anti' ? (LANG === 'ja' ? '🙃 アンチチェス（取れるときは必ず取る・自分の駒が全部なくなったら勝ち）| ' : '🙃 Antichess (captures are forced · get rid of all your own pieces to win) | ') : '')
         + (m.variant === 'horde' ? (LANG === 'ja' ? '🐜 ホード（白はポーンの大群・黒は全部取れば勝ち）| ' : '🐜 Horde (White is a pawn horde · Black wins by capturing them all) | ') : '')
+        + (m.variant === 'zh' ? (LANG === 'ja' ? '🏠 クレイジーハウス（取った駒は持ち駒。持ち駒をタップして、空いているマスに打てる）| ' : '🏠 Crazyhouse (captured pieces join your side · tap one to drop it on an empty square) | ') : '')
         + (m.variant === 'c960' ? (LANG === 'ja' ? '🎲 Chess960（キャスリングはキングを自分のルークへ）| ' : '🎲 Chess960 (to castle, move your king onto your rook) | ') : '')
         + (m.variant === '3check' ? kcThreeLabel(kcCheckCount(m.moves, myColor), kcCheckCount(m.moves, myColor === 'w' ? 'b' : 'w'), { ja: '相手', en: 'opponent' }) : '')
         + (LANG === 'ja' ? '対戦相手: ' : 'Opponent: ') + oppName
@@ -9288,7 +9379,8 @@ const PIECE_IMG = {
     }
 
     const capturedEl = document.getElementById('capturedArea');
-    if (capturedEl) {
+    if (capturedEl) capturedEl.style.display = m.variant === 'zh' ? 'none' : '';
+    if (capturedEl && m.variant !== 'zh') {
       const moves = m.moves || [];
       const byWhite = {}, byBlack = {}; // 白番/黒番が「取った」相手の駒種別カウント
       let whiteVal = 0, blackVal = 0;
@@ -9460,6 +9552,9 @@ const PIECE_IMG = {
       });
     });
 
+    // 🏠 クレイジーハウスの持ち駒：相手のは盤の上、自分のは盤の下。自分の番に自分の持ち駒をタップすると、打てるマスが出る
+    try { kcRenderPockets(m, user, matchId, displayChess, boardEl, flipB, gameIsActive && !viewingHistory && myTurn && !!myColor); } catch (e) { console.warn('pockets', e); }
+
     if (!viewingHistory && m.lastMove && m.lastMove.from && m.lastMove.to) {
       const moveKey = matchId + ':' + m.lastMove.from + m.lastMove.to + ':' + ((m.moves || []).length);
       if (moveKey !== lastAnimatedMoveKey) {
@@ -9528,7 +9623,7 @@ const PIECE_IMG = {
     let newLastMove = null;
     for (let i = 0; i < moves.length - n; i++) {
       const verboseMove = replay.move(moves[i].san);
-      if (verboseMove) newLastMove = { from: verboseMove.from, to: verboseMove.to };
+      if (verboseMove) newLastMove = { from: kcLmFrom(verboseMove), to: verboseMove.to };
     }
     const newMoves = moves.slice(0, -n);
     await update(ref(db, 'matches/' + matchId), {
@@ -9845,6 +9940,8 @@ const PIECE_IMG = {
     if (oppMoves.length) box.appendChild(addRow);
   }
 
+  // 🏠 持ち駒を打った手は「元のマス」がないので、打ったマスを元のマスとして記録する（動きの演出・印のため）
+  function kcLmFrom(mv) { return (mv && mv.from && mv.from[0] === '@') ? mv.to : (mv && mv.from); }
   async function kcCommitMove(user, fromSq, toSq, promo) {
     const matchId = myMatchId;
     const m = latestMatchData;
@@ -9887,7 +9984,7 @@ const PIECE_IMG = {
         if (condReply) {
           finalHistory = moveHistory.concat([{ san: condReply.san, color: condReply.color, captured: condReply.captured || null, cond: true }]);
           const oppTimeKey = myColor === 'w' ? 'blackTime' : 'whiteTime';
-          extra = { [oppTimeKey]: CORRESPONDENCE_PER_MOVE_MS, lastMove: { from: condReply.from, to: condReply.to } };
+          extra = { [oppTimeKey]: CORRESPONDENCE_PER_MOVE_MS, lastMove: { from: kcLmFrom(condReply), to: condReply.to } };
           if (m.variant === 'koth' && kcKothWinMove(condReply)) extra = { ...extra, status: 'resigned', winner: oppColorC, kothWin: true };
           if (m.variant === '3check' && !gameChess.in_checkmate() && kcCheckCount(finalHistory, oppColorC) >= 3) extra = { ...extra, status: 'resigned', winner: oppColorC, threeWin: true };
           if (kcIsEngineVar(m.variant)) { const v2 = kcVarPatch(gameChess); if (v2) extra = { ...extra, ...v2 }; }
@@ -9897,7 +9994,7 @@ const PIECE_IMG = {
         const patch = {
           fen: gameChess.fen(), turn: gameChess.turn(),
           [myTimeKey]: newTime, turnStartedAt: kcNow(),
-          lastMove: { from: move.from, to: move.to },
+          lastMove: { from: kcLmFrom(move), to: move.to },
           moves: finalHistory,
           drawOfferBy: null, takebackRequestBy: null,
           cond: null, // 予約は1手ごと：使っても使わなくても、ここで消す
@@ -10937,7 +11034,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
   startPuzzle(Math.floor(Math.random() * PUZZLES.length));
   // ===== ここまでパズルストリーク =====
   // ===== 🏆 ランキング（AIチャレンジのバッジ・対局の種類ごとのレート） =====
-  const KC_RANK_TABS = ['ai', 'bullet', 'blitz', 'rapid', 'correspondence', 'koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde'];
+  const KC_RANK_TABS = ['ai', 'bullet', 'blitz', 'rapid', 'correspondence', 'koth', '3check', 'c960', 'rk', 'atomic', 'anti', 'horde', 'zh'];
   let kcRankTab = 'ai', kcRankCache = null, kcRankAt = 0;
   function kcRankTabLabel(k, ja) { return k === 'ai' ? (ja ? '🏅 AIチャレンジ' : '🏅 AI Challenge') : kcTcLabel(k); }
   function kcRenderRankTabs() {
