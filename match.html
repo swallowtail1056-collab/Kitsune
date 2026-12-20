@@ -3184,7 +3184,7 @@ applyBoardTheme();
               // 中級：相手の次の手まで読む（取ったらすぐ詰まされる駒は取らない）
               // 上級：Stockfish（動かないときは中級と同じ読みで指す）
               // レベル3〜8：Stockfish の読み込みが終わるまで待ってから考える（遅い端末で、最初の手が簡易AIにならないように）
-              if (aiDifficulty === 'sf' && !sfReady) await sfWaitReady(25000);
+              if (aiDifficulty === 'sf' && !sfReady) await sfWaitReady(8000);
               if (gen !== aiGen || !aiChess) return;
               let aiMove = aiDifficulty === 'sf'
                 ? await stockfishPickMove(aiChess.fen(), aiLevel.ms || 400, aiLevel.skill)
@@ -3192,7 +3192,7 @@ applyBoardTheme();
               if (!aiMove && aiDifficulty === 'sf' && aiChess && !aiChess.game_over()) {
                 // Stockfish が答えなかった手は簡易AIで指す。その対局はバッジの対象外にし、次の手のためにエンジンを作り直す
                 aiSfFallback = true;
-                if (sfWorkerFailed) sfReset();
+                if (!sfUseAsm) sfSwitchToAsm(); else if (sfWorkerFailed) sfReset();
                 aiMove = aiPickMove(aiChess, 'hard');
               }
               if (gen !== aiGen || !aiChess) return;
@@ -6703,8 +6703,30 @@ const PIECE_IMG = {
   let sfReady = false;
   let sfReadyWaiters = [];
   const sfDiag = { err: '', answered: 0, timeouts: 0, ready: 'no', wasm: (typeof WebAssembly === 'object') ? 'yes' : 'no' }; // うまく動かないときの手がかり
+  // WebAssembly 版が動かない端末用：asm.js 版（少し遅いが、どの端末でも動く）。一度切り替えたら、次からも asm.js 版を使う
+  let sfUseAsm = (typeof WebAssembly !== 'object');
+  try { if (localStorage.getItem('kcSfAsm') === '1') sfUseAsm = true; } catch (e) {}
+  function sfSwitchToAsm() {
+    try { if (sfWorker) sfWorker.terminate(); } catch (e) {}
+    sfWorker = null; sfWorkerFailed = false; sfReady = false; sfStale = 0; sfSkill = 20; sfMode960 = false;
+    sfUseAsm = true;
+    try { localStorage.setItem('kcSfAsm', '1'); } catch (e) {}
+    sfQueue.splice(0).forEach(r => { try { r({ uci: null, score: 0 }); } catch (e) {} });
+    // 待っている人は、asm.js 版の準備ができるまで待ち続ける
+    const waiters = sfReadyWaiters.splice(0);
+    const w = getStockfishWorker();
+    if (w) { waiters.forEach(f => sfReadyWaiters.push(f)); try { w.postMessage('isready'); } catch (e) {} }
+    else waiters.forEach(f => { try { f(false); } catch (e) {} });
+  }
   // エンジンの準備（読み込み）ができるまで待つ。遅い端末では最初の読み込みに時間がかかる
-  function sfWaitReady(ms) {
+  // WebAssembly 版が時間内に準備できなければ、asm.js 版に切り替えて、もう一度待つ
+  async function sfWaitReady(ms) {
+    const ok = await sfWaitReady1(ms);
+    if (ok || sfUseAsm) return ok;
+    sfSwitchToAsm();
+    return sfWaitReady1(25000);
+  }
+  function sfWaitReady1(ms) {
     return new Promise((resolve) => {
       const w = getStockfishWorker();
       if (!w || sfWorkerFailed) { resolve(false); return; }
@@ -6730,14 +6752,18 @@ const PIECE_IMG = {
   function getStockfishWorker() {
     if (sfWorker) return sfWorker;
     try {
-      sfWorker = new Worker('stockfish/stockfish-18-lite-single.js');
+      sfWorker = new Worker(sfUseAsm ? 'stockfish/stockfish-19-asm.js' : 'stockfish/stockfish-18-lite-single.js');
+      sfDiag.build = sfUseAsm ? 'asm' : 'wasm';
     } catch (e) {
+      if (!sfUseAsm) { sfSwitchToAsm(); return getStockfishWorker(); }
       sfWorkerFailed = true;
       return null;
     }
     sfWorker.onerror = (ev) => {
-      sfWorkerFailed = true;
       try { sfDiag.err = String((ev && (ev.message || ev.type)) || 'error').slice(0, 80); } catch (e) {}
+      // WebAssembly 版が動かない端末では、どの端末でも動く asm.js 版に切り替える
+      if (!sfUseAsm) { sfSwitchToAsm(); getStockfishWorker(); return; }
+      sfWorkerFailed = true;
       // 待機中の問い合わせを全て解放し、レポートが止まったままにならないようにする
       while (sfQueue.length) {
         const resolver = sfQueue.shift();
