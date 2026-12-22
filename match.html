@@ -100,7 +100,7 @@ img#profilePhoto { border:2px solid var(--brown); border-radius:50%; width:60px;
   pointer-events: none;
   filter: drop-shadow(0 10px 14px rgba(0,0,0,0.45));
   transform: scale(1.18);
-  will-change: left, top;
+  will-change: transform; /* 動かすときは transform だけ変える（ページ全体の計算をさせないので、iPhoneでもなめらか） */
 }
   .chessboard, .sq, .sq img, [id$="Board"], [id$="Board"] *, button {
   -webkit-user-select: none;
@@ -12375,43 +12375,51 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     if (dragCtx.cloneEl && dragCtx.cloneEl.parentNode) dragCtx.cloneEl.parentNode.removeChild(dragCtx.cloneEl);
     if (dragCtx.origImg) dragCtx.origImg.style.opacity = '';
     if (dragCtx.overCell) dragCtx.overCell.classList.remove('drag-over');
+    if (dragCtx.raf) { try { cancelAnimationFrame(dragCtx.raf); } catch (e) {} }
     document.removeEventListener('pointermove', onDragPointerMove);
     document.removeEventListener('pointerup', onDragPointerUp);
     document.removeEventListener('pointercancel', onDragPointerUp);
     dragCtx = null;
   }
 
+   // 指の動きのたびにページ全体の位置計算（レイアウト）をさせると、大きなページでは iPhone でかくかくする。
+   // そこで、マスの位置は持ち上げた瞬間に1回だけ測っておき、動かすのは transform だけにして、1コマに1回だけ描く。
    function onDragPointerMove(e) {
     if (!dragCtx) return;
     e.preventDefault();
-    const dx = e.clientX - dragCtx.startX;
-    const dy = e.clientY - dragCtx.startY;
-    if (Math.abs(dx) > DRAG_MOVE_THRESHOLD || Math.abs(dy) > DRAG_MOVE_THRESHOLD) dragCtx.moved = true;
-    // 指の下の、駒が置かれるマスを光らせる
-    if (dragCtx.moved) {
-      const under = document.elementFromPoint(e.clientX, e.clientY);
-      const cellUnder = under ? under.closest('.sq[data-sq]') : null;
-      const boardEl = document.getElementById(dragCtx.boardId);
-      const target = (cellUnder && boardEl && boardEl.contains(cellUnder)) ? cellUnder : null;
-      if (target !== dragCtx.overCell) {
-        if (dragCtx.overCell) dragCtx.overCell.classList.remove('drag-over');
+    dragCtx.cx = e.clientX; dragCtx.cy = e.clientY;
+    if (!dragCtx.raf) dragCtx.raf = requestAnimationFrame(kcDragFrame);
+  }
+  function kcDragFrame() {
+    const c = dragCtx;
+    if (!c) return;
+    c.raf = 0;
+    const dx = c.cx - c.startX, dy = c.cy - c.startY;
+    if (Math.abs(dx) > DRAG_MOVE_THRESHOLD || Math.abs(dy) > DRAG_MOVE_THRESHOLD) c.moved = true;
+    const sx = window.scrollX || window.pageXOffset || 0, sy = window.scrollY || window.pageYOffset || 0;
+    // 指の下の、駒が置かれるマスを光らせる（最初に測ったマスの位置から計算する）
+    if (c.moved && c.cells) {
+      const x = c.cx + (sx - c.sx0), y = c.cy + (sy - c.sy0);
+      let target = null;
+      for (const k of c.cells) { if (x >= k.l && x < k.r && y >= k.t && y < k.b) { target = k.el; break; } }
+      if (target !== c.overCell) {
+        if (c.overCell) c.overCell.classList.remove('drag-over');
         if (target) target.classList.add('drag-over');
-        dragCtx.overCell = target;
+        c.overCell = target;
       }
     }
-    if (dragCtx.cloneEl) {
-      const w = dragCtx.cloneEl.offsetWidth || 40;
-      const h = dragCtx.cloneEl.offsetHeight || 40;
-      const px = e.clientX + (window.scrollX || window.pageXOffset || 0);
-      const py = e.clientY + (window.scrollY || window.pageYOffset || 0);
-      dragCtx.cloneEl.style.left = (px - w / 2) + 'px';
-      dragCtx.cloneEl.style.top = (py - h / 2 - DRAG_LIFT_OFFSET_Y) + 'px';
+    if (c.cloneEl) {
+      const tx = (c.cx + sx - c.w / 2) - c.baseL;
+      const ty = (c.cy + sy - c.h / 2 - DRAG_LIFT_OFFSET_Y) - c.baseT;
+      c.cloneEl.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) scale(1.18)';
     }
   }
 
   function onDragPointerUp(e) {
     if (!dragCtx) return;
     const ctx = dragCtx;
+    // すばやく動かして離したときは、まだ1コマも描いていないことがあるので、ここでも確かめる
+    if (!ctx.moved && (Math.abs(e.clientX - ctx.startX) > DRAG_MOVE_THRESHOLD || Math.abs(e.clientY - ctx.startY) > DRAG_MOVE_THRESHOLD)) ctx.moved = true;
     if (ctx.moved) {
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const targetCell = el ? el.closest('.sq[data-sq]') : null;
@@ -12447,11 +12455,17 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     clone.className = 'drag-lift-piece';
     clone.style.width = rect.width + 'px';
     clone.style.height = rect.height + 'px';
-    clone.style.left = (rect.left + (window.scrollX || window.pageXOffset || 0)) + 'px';
-    clone.style.top = (rect.top + (window.scrollY || window.pageYOffset || 0) - DRAG_LIFT_OFFSET_Y) + 'px';
+    const sx0 = window.scrollX || window.pageXOffset || 0, sy0 = window.scrollY || window.pageYOffset || 0;
+    const baseL = rect.left + sx0, baseT = rect.top + sy0 - DRAG_LIFT_OFFSET_Y;
+    clone.style.left = baseL + 'px';
+    clone.style.top = baseT + 'px';
     document.body.appendChild(clone);
     img.style.opacity = '0';
-    dragCtx = { boardId: boardEl.id, fromSq: sq, cloneEl: clone, origImg: img, startX: e.clientX, startY: e.clientY, moved: false };
+    // 盤のマスの位置を、ここで1回だけ測っておく
+    const cells = [];
+    document.getElementById(boardEl.id).querySelectorAll('.sq[data-sq]').forEach(el => { const r = el.getBoundingClientRect(); cells.push({ el, l: r.left, r: r.right, t: r.top, b: r.bottom }); });
+    dragCtx = { boardId: boardEl.id, fromSq: sq, cloneEl: clone, origImg: img, startX: e.clientX, startY: e.clientY, moved: false,
+      w: rect.width, h: rect.height, baseL, baseT, sx0, sy0, cells, raf: 0, cx: e.clientX, cy: e.clientY };
     document.addEventListener('pointermove', onDragPointerMove);
     document.addEventListener('pointerup', onDragPointerUp);
     document.addEventListener('pointercancel', onDragPointerUp);
