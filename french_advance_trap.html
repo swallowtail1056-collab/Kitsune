@@ -303,7 +303,7 @@ function applyMove(board, move){
   if(move){
     const piece = nb[move.from[0]][move.from[1]];
     nb[move.from[0]][move.from[1]] = '';
-    nb[move.to[0]][move.to[1]] = piece;
+    nb[move.to[0]][move.to[1]] = move.promo || piece;
     if(move.castle){
       const rook = nb[move.castle.from[0]][move.castle.from[1]];
       nb[move.castle.from[0]][move.castle.from[1]] = '';
