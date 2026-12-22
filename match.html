@@ -12395,6 +12395,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
    // そこで、マスの位置は持ち上げた瞬間に1回だけ測っておき、動かすのは transform だけにして、1コマに1回だけ描く。
    function onDragPointerMove(e) {
     if (!dragCtx) return;
+    if (dragCtx.pid != null && e.pointerId !== dragCtx.pid) return; // ほかの指の動きは無視する
     e.preventDefault();
     dragCtx.cx = e.clientX; dragCtx.cy = e.clientY;
     if (!dragCtx.raf) dragCtx.raf = requestAnimationFrame(kcDragFrame);
@@ -12418,14 +12419,21 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
       }
     }
     if (c.cloneEl) {
-      const tx = (c.cx + sx - c.w / 2) - c.baseL;
-      const ty = (c.cy + sy - c.h / 2 - DRAG_LIFT_OFFSET_Y) - c.baseT;
+      // 駒の中心（ページの座標）。盤の外へは出さない（盤のまわり半マス分まで）
+      let px = c.cx + sx, py = c.cy + sy - DRAG_LIFT_OFFSET_Y;
+      if (c.bb) {
+        px = Math.min(Math.max(px, c.bb.l), c.bb.r);
+        py = Math.min(Math.max(py, c.bb.t), c.bb.b);
+      }
+      const tx = (px - c.w / 2) - c.baseL + c.fixX;
+      const ty = (py - c.h / 2) - c.baseT + c.fixY;
       c.cloneEl.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) scale(1.18)';
     }
   }
 
   function onDragPointerUp(e) {
     if (!dragCtx) return;
+    if (dragCtx.pid != null && e.pointerId !== dragCtx.pid) return;
     const ctx = dragCtx;
     // すばやく動かして離したときは、まだ1コマも描いていないことがあるので、ここでも確かめる
     if (!ctx.moved && (Math.abs(e.clientX - ctx.startX) > DRAG_MOVE_THRESHOLD || Math.abs(e.clientY - ctx.startY) > DRAG_MOVE_THRESHOLD)) ctx.moved = true;
@@ -12444,6 +12452,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const cell = e.target.closest('.sq[data-sq]');
     if (!cell) return;
+    if (dragCtx) cleanupDrag(); // 前のドラッグが残っていたら、先に片づける（2本目の指など）
     let boardEl = null;
     for (const id of DRAG_BOARD_IDS) {
       const b = document.getElementById(id);
@@ -12469,12 +12478,26 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     clone.style.left = baseL + 'px';
     clone.style.top = baseT + 'px';
     document.body.appendChild(clone);
+    // 実際に置かれた位置を測って、ずれていたら直す（拡大表示中などで、ページの座標がずれる端末があるため）
+    let fixX = 0, fixY = 0;
+    try {
+      const cr = clone.getBoundingClientRect();
+      const wantX = rect.left + rect.width / 2, wantY = rect.top - DRAG_LIFT_OFFSET_Y + rect.height / 2;
+      const gotX = cr.left + cr.width / 2, gotY = cr.top + cr.height / 2;
+      if (isFinite(gotX) && isFinite(gotY)) { fixX = wantX - gotX; fixY = wantY - gotY; }
+      if (Math.abs(fixX) > 4000 || Math.abs(fixY) > 4000) { fixX = 0; fixY = 0; }
+    } catch (err) {}
+    if (fixX || fixY) clone.style.transform = 'translate3d(' + fixX + 'px,' + fixY + 'px,0) scale(1.18)';
     img.style.opacity = '0';
     // 盤のマスの位置を、ここで1回だけ測っておく
     const cells = [];
     document.getElementById(boardEl.id).querySelectorAll('.sq[data-sq]').forEach(el => { const r = el.getBoundingClientRect(); cells.push({ el, l: r.left, r: r.right, t: r.top, b: r.bottom }); });
+    const br = document.getElementById(boardEl.id).getBoundingClientRect();
+    const half = rect.width / 2;
+    const bb = { l: br.left + sx0 - half, r: br.right + sx0 + half, t: br.top + sy0 - half, b: br.bottom + sy0 + half };
     dragCtx = { boardId: boardEl.id, fromSq: sq, cloneEl: clone, origImg: img, startX: e.clientX, startY: e.clientY, moved: false,
-      w: rect.width, h: rect.height, baseL, baseT, sx0, sy0, cells, raf: 0, cx: e.clientX, cy: e.clientY };
+      w: rect.width, h: rect.height, baseL, baseT, sx0, sy0, cells, raf: 0, cx: e.clientX, cy: e.clientY,
+      pid: (e.pointerId != null ? e.pointerId : null), fixX, fixY, bb };
     document.addEventListener('pointermove', onDragPointerMove);
     document.addEventListener('pointerup', onDragPointerUp);
     document.addEventListener('pointercancel', onDragPointerUp);
