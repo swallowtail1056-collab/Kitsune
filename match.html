@@ -469,7 +469,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     </div>
   </div>
   <div id="aiGameArea" style="display:none;">
-    <p id="aiGameStatus"></p>
+    <!-- 文字の長さ（「AIが考え中…」1行／「あなたの番です」2行）で盤が上下に動かないように、2行分の高さを取っておく -->
+    <p id="aiGameStatus" style="min-height:3.2em;line-height:1.6;"></p>
     <div id="aiThreeBar" style="display:none;"></div>
     <p id="aiCapturedArea" style="font-size:1.1rem;"></p>
     <div id="aiBoard"></div>
