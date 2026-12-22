@@ -3256,6 +3256,7 @@ applyBoardTheme();
                 else if (aiChess.in_check()) playCheckSound();
                 else if (aiMove.san.startsWith('O-O')) playCastleSound();
                 else playMoveSound();
+                if (aiDifficulty === 'sf') { try { sfRelease(); } catch (e) {} }
                 animateAiMove(aiMove.from, aiMove.to, () => {
                   renderAiBoard();
                   if (aiChess.in_check() || aiChess.in_checkmate()) {
@@ -6772,9 +6773,11 @@ const PIECE_IMG = {
   }
   // エンジンの準備（読み込み）ができるまで待つ。遅い端末では最初の読み込みに時間がかかる
   // WebAssembly 版が時間内に準備できなければ、asm.js 版に切り替えて、もう一度待つ
+  let sfEverReady = false; // この端末で一度でも準備できたら、作り直しが遅くても asm.js 版には切り替えない
   async function sfWaitReady(ms) {
     const ok = await sfWaitReady1(ms);
     if (ok || sfUseAsm) return ok;
+    if (sfEverReady) return sfWaitReady1(15000);
     sfSwitchToAsm();
     return sfWaitReady1(25000);
   }
@@ -6793,9 +6796,14 @@ const PIECE_IMG = {
   // エンジンを作り直す（うまく動かなかったときの「もう一度」用）
   function sfReset() {
     try { if (sfWorker) sfWorker.terminate(); } catch (e) {}
-    sfWorker = null; sfWorkerFailed = false; sfReady = false;
+    sfWorker = null; sfWorkerFailed = false; sfReady = false; sfStale = 0; sfSkill = 20; sfMode960 = false; sfLastScore = null; sfLastMate = null;
     sfQueue.splice(0).forEach(r => { try { r({ uci: null, score: 0 }); } catch (e) {} });
     sfReadyWaiters.splice(0).forEach(f => { try { f(false); } catch (e) {} });
+  }
+  // AI対局：AIが指し終わったら、エンジンを片付けてスマホのメモリを空ける（自分の番に画面がかくかくしないように）。次の手で作り直す
+  function sfRelease() {
+    if (!sfWorker || sfQueue.length) return;
+    sfReset();
   }
   let sfLastScore = null;
   let sfStale = 0; // 時間切れであきらめた問い合わせの数
@@ -6825,7 +6833,7 @@ const PIECE_IMG = {
     sfWorker.onmessage = (e) => {
       const line = typeof e.data === 'string' ? e.data : '';
       if (!line) return;
-      if (line === 'readyok') { sfReady = true; sfDiag.ready = 'yes'; const w = sfReadyWaiters.splice(0); w.forEach(f => f(true)); return; }
+      if (line === 'readyok') { sfReady = true; sfEverReady = true; sfDiag.ready = 'yes'; const w = sfReadyWaiters.splice(0); w.forEach(f => f(true)); return; }
       if (line.indexOf('score cp') !== -1) {
         const mm = line.match(/score cp (-?\d+)/);
         if (mm) { sfLastScore = parseInt(mm[1], 10); sfLastMate = null; }
