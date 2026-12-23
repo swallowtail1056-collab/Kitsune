@@ -10752,9 +10752,28 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     clearPuzzleArrows();
     renderPuzzleBoard();
     const pzTurn = puzzleChess.turn(); // 言語を切り替えたときも、問題の最初の手番で表示する
+    const goal = pzGoal(p);
     setPuzzleStatus(() => (LANG === 'ja'
-      ? (pzTurn === 'w' ? '白番です。正解の手を指してください。' : '黒番です。正解の手を指してください。')
-      : (pzTurn === 'w' ? 'White to move. Find the winning move.' : 'Black to move. Find the winning move.')));
+      ? (pzTurn === 'w' ? '白番です。' : '黒番です。') + '🎯 ' + goal.ja
+      : (pzTurn === 'w' ? 'White to move. ' : 'Black to move. ') + '🎯 ' + goal.en));
+  }
+  // 問題の目標（メイトか、クイーンを取るか、など）を、答えの手順から自動で決める
+  function pzGoal(p) {
+    const n = Math.ceil(p.moves.length / 2);
+    const last = p.moves[p.moves.length - 1] || '';
+    if (/#/.test(last)) return { ja: n + '手でチェックメイト！', en: 'Checkmate in ' + n + '!' };
+    const mine = {}, theirs = {};
+    try {
+      const c = new Chess(p.fen);
+      p.moves.forEach((san, i) => { const m = c.move(san); if (m && m.captured) { const t = i % 2 === 0 ? mine : theirs; t[m.captured] = (t[m.captured] || 0) + 1; } });
+    } catch (e) {}
+    const V = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+    let net = 0; Object.keys(mine).forEach(k => net += V[k] * mine[k]); Object.keys(theirs).forEach(k => net -= V[k] * theirs[k]);
+    const nj = '（' + n + '手）', ne = ' (' + n + (n === 1 ? ' move)' : ' moves)');
+    if (mine.q && !theirs.q) return { ja: 'クイーンを取ろう' + nj, en: 'Win the queen' + ne };
+    if (mine.r && (theirs.r || 0) < mine.r && net > 0) return { ja: 'ルークを取ろう' + nj, en: 'Win a rook' + ne };
+    if (net > 0) return { ja: '駒を取って得をしよう' + nj, en: 'Win material' + ne };
+    return { ja: 'いちばん強い手を見つけよう' + nj, en: 'Find the strongest move' + ne };
   }
 
   function onPuzzleCellClick(sq) {
