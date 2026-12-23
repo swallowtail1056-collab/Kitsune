@@ -6448,6 +6448,47 @@ const PIECE_IMG = {
         boardEl.appendChild(cell);
       });
     });
+    try { kcRenderAnalysisPockets(boardEl, flip); } catch (e) { console.warn('an pockets', e); }
+  }
+  // 🏠 クレイジーハウスの分析盤：持ち駒を表示して、手番の側の持ち駒を盤に打てるようにする
+  function kcRenderAnalysisPockets(boardEl, flip) {
+    const ids = ['anPocketTop', 'anPocketBottom'];
+    let top = document.getElementById(ids[0]), bot = document.getElementById(ids[1]);
+    if (!analysisChess || !analysisChess.pockets || analysisChess.kcVar !== 'zh') { if (top) top.style.display = 'none'; if (bot) bot.style.display = 'none'; return; }
+    const mk = (id) => { const d = document.createElement('div'); d.id = id; d.style.cssText = 'display:flex;align-items:center;gap:4px;min-height:44px;padding:4px 6px;margin:4px 0;border-radius:10px;background:rgba(124,74,30,0.08);flex-wrap:wrap;'; return d; };
+    if (!top) { top = mk(ids[0]); boardEl.parentNode.insertBefore(top, boardEl); }
+    if (!bot) { bot = mk(ids[1]); boardEl.parentNode.insertBefore(bot, boardEl.nextSibling); }
+    const pk = analysisChess.pockets();
+    const turn = analysisChess.turn();
+    const botColor = flip ? 'b' : 'w', topColor = botColor === 'w' ? 'b' : 'w';
+    const fill = (el, color) => {
+      el.innerHTML = ''; el.style.display = 'flex';
+      const lab = document.createElement('span');
+      lab.style.cssText = 'font-size:0.78rem;opacity:0.8;margin-right:4px;white-space:nowrap;';
+      lab.textContent = color === 'w' ? (LANG === 'ja' ? '白の持ち駒' : "White's pocket") : (LANG === 'ja' ? '黒の持ち駒' : "Black's pocket");
+      el.appendChild(lab);
+      let any = false;
+      for (const t of ['q', 'r', 'b', 'n', 'p']) {
+        const n = pk[color][t];
+        if (!n) continue;
+        any = true;
+        const canUse = color === turn;
+        const sel = canUse && analysisSelectedSquare === '@' + t;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.style.cssText = 'position:relative;width:40px;height:40px;padding:0;margin:0;border-radius:8px;border:2px solid ' + (sel ? '#e0a100' : 'transparent') + ';background:' + (sel ? 'rgba(240,200,60,0.45)' : 'transparent') + ';box-shadow:none;opacity:' + (canUse ? '1' : '0.6') + ';cursor:' + (canUse ? 'pointer' : 'default') + ';';
+        const img = document.createElement('img');
+        img.src = PIECE_IMG[color + t.toUpperCase()];
+        img.style.cssText = 'width:100%;height:100%;pointer-events:none;';
+        b.appendChild(img);
+        if (n > 1) { const c = document.createElement('span'); c.textContent = n; c.style.cssText = 'position:absolute;right:-2px;bottom:-2px;background:#7c4a1e;color:#fff;border-radius:9px;font-size:0.7rem;line-height:1;padding:2px 5px;'; b.appendChild(c); }
+        if (canUse) b.onclick = () => { analysisSelectedSquare = (analysisSelectedSquare === '@' + t) ? null : '@' + t; renderAnalysisBoard(); };
+        el.appendChild(b);
+      }
+      if (!any) { const e = document.createElement('span'); e.style.cssText = 'font-size:0.78rem;opacity:0.55;'; e.textContent = LANG === 'ja' ? 'なし' : 'none'; el.appendChild(e); }
+    };
+    fill(top, topColor);
+    fill(bot, botColor);
   }
 
   async function onAnalysisSquareClick(sq) {
