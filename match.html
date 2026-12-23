@@ -493,6 +493,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       </div>
       <button id="aiHistoryCloseBtn" data-ja="履歴を閉じる" data-en="Close History" style="margin-top:8px;">履歴を閉じる</button>
     </div>
+    <button id="aiJeneReviewBtn" style="display:none;margin-top:10px;background:#5d8a34;" data-ja="🦊 ジーンと振り返る" data-en="🦊 Game Review with Jene">🦊 ジーンと振り返る</button>
     <button id="aiReportToggleBtn" style="display:none;margin-top:10px;" data-ja="🔬 詳細な振り返りレポート" data-en="🔬 Detailed Review Report">🔬 詳細な振り返りレポート</button>
     <div id="aiReportPanel" style="display:none;margin-top:10px;">
       <p style="font-size:0.8rem;color:var(--text-muted);" data-ja="自分の手を1手ずつStockfishが解析します。あくまで参考程度にご覧ください。" data-en="A Stockfish check of each of your moves. Please treat this as a rough guide only.">自分の手を1手ずつStockfishが解析します。あくまで参考程度にご覧ください。</p>
@@ -2031,6 +2032,7 @@ applyBoardTheme();
         statusEl.textContent = LANG === 'ja' ? '引き分けです。' : "It's a draw.";
       }
       document.getElementById('aiReportToggleBtn').style.display = 'inline-block';
+      { const jb = document.getElementById('aiJeneReviewBtn'); if (jb) jb.style.display = (!aiKoth && !aiThree && aiChess.history().length >= 2) ? 'inline-block' : 'none'; }
     } else {
       statusEl.textContent = (LANG === 'ja' ? '🤖 レベル' + aiLevel.lv + '（' + aiLevel.ja + '）| ' : '🤖 Level ' + aiLevel.lv + ' (' + aiLevel.en + ') | ')
         + (aiKoth ? (LANG === 'ja' ? '👑 King of the Hill | ' : '👑 King of the Hill | ') : '')
@@ -2039,6 +2041,7 @@ applyBoardTheme();
         ? (LANG === 'ja' ? 'あなたの番です' : 'Your turn')
         : (LANG === 'ja' ? 'AIが考え中...' : 'AI is thinking...'));
       document.getElementById('aiReportToggleBtn').style.display = 'none';
+      { const jb = document.getElementById('aiJeneReviewBtn'); if (jb) jb.style.display = 'none'; }
     }
 
     const aiCapturedEl = document.getElementById('aiCapturedArea');
@@ -3395,6 +3398,18 @@ applyBoardTheme();
     return report;
   }
 
+  // 🦊 AI対局も「ジーンと振り返る」で、好手・ミスを1手ずつ見られるようにする（インサイトの集計には入れない）
+  document.getElementById('aiJeneReviewBtn').onclick = () => {
+    if (!aiChess || typeof kcOpenReview !== 'function') return;
+    const hist = aiChess.history({ verbose: true });
+    if (!hist.length) return;
+    let h = 0; const key = hist.map(x => x.san).join(' ') + '|' + (aiLevel ? aiLevel.lv : '');
+    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+    const lv = aiLevel ? aiLevel.lv : '';
+    const m = { moves: hist.map(x => ({ san: x.san, from: x.from, to: x.to })), whiteName: LANG === 'ja' ? 'あなた' : 'You',
+      blackName: (LANG === 'ja' ? '🤖 AI レベル' : '🤖 AI Level ') + lv, fen: aiChess.fen(), status: 'imported' };
+    kcOpenReview(m, 'import:ai' + (h >>> 0).toString(36), 'w');
+  };
   document.getElementById('aiReportToggleBtn').onclick = async () => {
     const panel = document.getElementById('aiReportPanel');
     const opening = panel.style.display === 'none';
