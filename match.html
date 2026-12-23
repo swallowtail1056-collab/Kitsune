@@ -6390,6 +6390,8 @@ const PIECE_IMG = {
     if (onGameLine && ply === analysisBasePly) txt += LANG === 'ja' ? '（対局の今の局面）' : ' (current game position)';
     else if (onGameLine) txt += LANG === 'ja' ? '（' + (analysisBasePly - ply) + '手前の局面）' : ' (' + (analysisBasePly - ply) + ' moves back)';
     else txt += LANG === 'ja' ? '（試し指し中）' : ' (trying ideas)';
+    // 終わった局面（メイト・キングの爆発など）では駒を動かせないので、戻し方を知らせる
+    try { if (analysisChess.game_over() && ply > 0) txt += LANG === 'ja' ? '　🏁 終局の局面です。「◀ 一手戻す」で前の局面から試せます' : ' 🏁 Game over here. Tap "◀ Undo" to try moves from earlier.'; } catch (e) {}
     el.textContent = txt;
     const u = document.getElementById('analysisUndoBtn'); if (u) u.disabled = ply === 0;
     const r = document.getElementById('analysisRedoBtn'); if (r) r.disabled = analysisRedo.length === 0;
