@@ -995,7 +995,10 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
       box.appendChild(t);
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:8px;justify-content:center;';
-      const done = (v) => { ov.remove(); resolve(v); };
+      // ドラッグで駒を離した直後の「タップ」が、開いたばかりのこの画面に届いて勝手に選ばれないよう、少しの間は押しても反応しない
+      const openedAt = Date.now();
+      const tooSoon = () => Date.now() - openedAt < 450;
+      const done = (v) => { if (tooSoon()) return; ov.remove(); resolve(v); };
       [['q','Queen','クイーン'],['r','Rook','ルーク'],['b','Bishop','ビショップ'],['n','Knight','ナイト']].concat(withKing ? [['k','King','キング']] : []).forEach(([k,en,ja]) => {
         const b = document.createElement('button');
         b.type = 'button';
