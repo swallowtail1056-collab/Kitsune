@@ -4686,7 +4686,10 @@ applyBoardTheme();
     if (el) el.textContent = LANG === 'ja' ? '相手が見つかりました!' : 'Opponent found!';
     setTimeout(rmShowIdle, 2000);
   }
+  let rmBeat = null;
+  const RM_STALE_MS = 90 * 1000; // 90秒以上「待っている合図」がない人は、もういないものとして扱う
   function rmDetachListeners() {
+    if (rmBeat) { clearInterval(rmBeat); rmBeat = null; }
     if (rmQueueUnsub) { rmQueueUnsub(); rmQueueUnsub = null; }
     if (rmSelfUnsub) { rmSelfUnsub(); rmSelfUnsub = null; }
   }
@@ -4738,7 +4741,9 @@ await set(ref(db, 'matches/' + matchId), {
     rmLeavingIntentionally = true;
     rmDetachListeners();
     if (rmQueueKey) {
-      await remove(ref(db, 'matchmakingQueue/' + rmQueueKey + '/' + user.uid)).catch(() => {});
+      const r = ref(db, 'matchmakingQueue/' + rmQueueKey + '/' + user.uid);
+      try { onDisconnect(r).cancel(); } catch (e) {}
+      await remove(r).catch(() => {});
     }
     rmQueueKey = null;
     rmShowIdle();
@@ -4756,14 +4761,21 @@ await set(ref(db, 'matches/' + matchId), {
     rmLeavingIntentionally = false;
     rmPairing = false;
 
-    await set(ref(db, 'matchmakingQueue/' + key + '/' + user.uid), {
-      username: myName, rating: myRating, joinedAt: Date.now()
-    });
+    const myEntryRef = ref(db, 'matchmakingQueue/' + key + '/' + user.uid);
+    // 画面を閉じたり、通信が切れたりしたら、待機の列から自動で消す（いない人が「待機中」に残らないように）
+    try { await onDisconnect(myEntryRef).remove(); } catch (e) {}
+    await set(myEntryRef, { username: myName, rating: myRating, joinedAt: kcNow() });
     rmShowWaiting(1);
+    // 30秒ごとに「まだ待っています」の合図を送る
+    rmBeat = setInterval(() => {
+      if (rmQueueKey !== key || rmPairing) return;
+      set(myEntryRef, { username: myName, rating: myRating, joinedAt: kcNow() }).catch(() => {});
+    }, 30 * 1000);
 
     rmQueueUnsub = onValue(ref(db, 'matchmakingQueue/' + key), async (snap) => {
       const data = snap.val() || {};
-      const others = Object.keys(data).filter(uid => uid !== user.uid);
+      const now = kcNow();
+      const others = Object.keys(data).filter(uid => uid !== user.uid && data[uid] && (now - (data[uid].joinedAt || 0)) < RM_STALE_MS);
       if (data[user.uid]) rmShowWaiting(others.length + 1);
       if (rmPairing || others.length === 0 || !data[user.uid]) return;
 
@@ -4784,7 +4796,8 @@ await set(ref(db, 'matches/' + matchId), {
         if (txResult.committed && txResult.snapshot.val() === null) {
           rmLeavingIntentionally = true;
           rmDetachListeners();
-          await remove(ref(db, 'matchmakingQueue/' + key + '/' + user.uid)).catch(() => {});
+          try { onDisconnect(myEntryRef).cancel(); } catch (e) {}
+          await remove(myEntryRef).catch(() => {});
           await createRandomMatch(user.uid, myName, bestUid, data[bestUid], timeControl, fixed);
           rmQueueKey = null;
           rmShowMatched();
@@ -4799,6 +4812,7 @@ await set(ref(db, 'matches/' + matchId), {
     rmSelfUnsub = onValue(ref(db, 'matchmakingQueue/' + key + '/' + user.uid), (snap) => {
       if (!snap.exists() && !rmLeavingIntentionally) {
         // 相手側からマッチが成立した(自分は待機側だった)
+        try { onDisconnect(myEntryRef).cancel(); } catch (e) {}
         rmDetachListeners();
         rmQueueKey = null;
         rmShowMatched();
