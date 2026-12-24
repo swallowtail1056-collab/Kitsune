@@ -2007,6 +2007,8 @@ applyBoardTheme();
     try { kcRenderThreeBar(document.getElementById('aiThreeBar'), aiThree, kcCheckCount(aiMoveHistory, 'w'), kcCheckCount(aiMoveHistory, 'b'), { ja: 'AI', en: 'AI' }); } catch (e) {}
     boardEl.innerHTML = '';
     boardEl.className = 'chessboard';
+    // 🔥 AI対局は、終わっていなくても4手（自分2手）以上指せば、その日のストリークに数える
+    if (aiChess.history().length >= 4) kcMarkActive();
 
     if (aiKothWinner || aiChess.game_over()) {
       try { kcShowGameEndAd(aiChess); } catch (e) {}
@@ -10100,6 +10102,8 @@ const PIECE_IMG = {
             if (latestMatchData) renderMiniBoard(latestMatchData, user, matchId);
             return;
           }
+          // 🔥 通信対局（1手3日など）は終わるまで何日もかかるので、手を指した日もストリークに数える
+          kcMarkActive();
         } catch (err) {
           // 手を送れなかったときは、盤をもとに戻して知らせる（だまって相手に届かない、をなくす）
           try { if (condReply) gameChess.undo(); gameChess.undo(); } catch (e) {}
