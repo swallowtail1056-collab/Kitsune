@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Alien Gambit (エイリアン・ギャンビット) | KitsuneChess</title>
+<meta name="description" content="Learn the Alien Gambit against the Caro-Kann (1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Nf6 5.Ng5 h6 6.Nxf7) move by move with Jene the fox. Free. カロ・カンに対するエイリアン・ギャンビットを1手ずつ無料で学べます。">
+<link rel="canonical" href="https://kitsunechess.com/alien_gambit.html">
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f5edd6;
+  --brown: #7c4a1e;
+  --brown-dark: #4a2a0e;
+  --brown-light: #a3692d;
+  --text: #111;
+  --text-sub: #222;
+  --nav-bg: rgba(90, 58, 24, 0.1);
+  --border-color: rgba(184, 134, 11, 0.3);
+  --card-bg: rgba(255, 255, 255, 0.5);
+  --card-border: rgba(90, 58, 24, 0.15);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:'Crimson Pro',serif; font-weight:600; min-height:100vh; }
+
+nav { width:100%; background:var(--nav-bg); border-bottom:2px solid var(--border-color); }
+.nav-inner { max-width:960px; margin:0 auto; width:100%; display:flex; align-items:center; justify-content:space-between; padding:8px 16px; }
+.back-link { color:var(--brown); text-decoration:none; font-size:0.9rem; font-weight:700; }
+.back-link:hover { color:var(--brown-dark); }
+.lang-switch-btn { background:rgba(90,58,24,0.08); border:1px solid rgba(90,58,24,0.25); color:var(--text-sub); padding:5px 10px; border-radius:5px; font-family:'Crimson Pro',serif; font-size:0.8rem; font-weight:700; cursor:pointer; transition:all .2s; }
+.lang-switch-btn:hover { border-color:var(--brown); color:var(--brown); background:rgba(90,58,24,0.15); }
+
+.app-container { max-width:600px; margin:0 auto; width:100%; padding:24px 16px; }
+.opening-title { font-size:1.6rem; color:var(--brown-dark); margin-bottom:16px; text-align:center; }
+
+.board-wrap { width:100%; max-width:420px; margin:0 auto 12px auto; }
+.move-label { text-align:center; font-weight:700; color:var(--brown-dark); font-size:1.1rem; margin-bottom:8px; }
+.board-grid {
+  display:grid;
+  grid-template-columns:repeat(8,1fr);
+  grid-template-rows:repeat(8,1fr);
+  width:100%;
+  aspect-ratio:1/1;
+  border:4px solid var(--brown-dark);
+  border-radius:4px;
+  box-shadow:0 4px 12px rgba(0,0,0,0.1);
+  overflow:hidden;
+}
+.cell { position:relative; display:flex; align-items:center; justify-content:center; min-width:0; min-height:0; }
+.cell.light { background:var(--sq-light,#f0d9b5); }
+.cell.dark { background:var(--sq-dark,#b58863); }
+.piece-img { width:100%; height:100%; object-fit:contain; pointer-events:none; display:block; }
+
+/* Board labels inside cells */
+.cell-label {
+  position:absolute;
+  font-family:'Crimson Pro',serif;
+  font-weight:800;
+  font-size:clamp(0.85rem,3vw,1.2rem);
+  line-height:1;
+  pointer-events:none;
+  z-index:2;
+}
+.cell.light .cell-label { color:rgba(80,40,0,0.85); }
+.cell.dark  .cell-label { color:rgba(255,240,200,0.95); }
+.cell-label.rank-label { top:2px; left:3px; }
+.cell-label.file-label { bottom:2px; right:3px; }
+
+/* ── 解説＋操作パネル：常に画面下部に固定表示 ── */
+.bottom-panel {
+  position:fixed;
+  left:0; right:0; bottom:0;
+  margin:0 auto;
+  max-width:600px;
+  background:var(--bg);
+  border-top:2px solid var(--border-color);
+  box-shadow:0 -4px 14px rgba(0,0,0,0.1);
+  padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+  z-index:50;
+}
+.commentary-row { display:flex; gap:14px; align-items:flex-start; margin-bottom:12px; }
+.fox-avatar { width:56px; height:56px; flex-shrink:0; border-radius:50%; background:#fff8ea; border:2px solid var(--brown-light); object-fit:contain; }
+.commentary-text { line-height:1.55; font-size:0.98rem; color:var(--text-sub); max-height:9.5em; overflow-y:auto; }
+
+.lesson-controls { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.lesson-btn { background:var(--brown); color:#fff; border:none; padding:10px 18px; border-radius:6px; font-family:'Crimson Pro',serif; font-weight:700; font-size:0.95rem; cursor:pointer; transition:background .2s; }
+.lesson-btn:hover { background:var(--brown-dark); }
+.lesson-btn:disabled { opacity:.4; cursor:not-allowed; }
+.lesson-progress { font-size:.85rem; color:var(--brown-light); font-weight:700; }
+
+.lang-element-ja, .lang-element-en { display:none; }
+
+footer { text-align:center; font-size:0.85rem; color:var(--brown-light); margin-top:20px; padding-bottom:10px; }
+
+.opening-intro {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  padding: 16px 18px;
+  margin-bottom: 20px;
+  line-height: 1.75;
+  font-size: 1rem;
+  color: var(--text-sub);
+}
+.commentary-text a, .opening-intro a { color:var(--brown); text-decoration:underline; font-weight:700; }
+.commentary-text a:hover, .opening-intro a:hover { color:var(--brown-dark); }
+.more-detail { margin-top:8px; border-top:1px dashed var(--brown-light); padding-top:6px; }
+.more-detail summary { cursor:pointer; font-weight:700; color:var(--brown); font-size:0.92rem; list-style-position:inside; }
+.more-detail .more-body { margin-top:6px; font-size:0.94rem; }
+</style>
+  <script src="board-theme.js"></script>
+</head>
+<body>
+
+<nav>
+  <div class="nav-inner">
+    <span style="display:inline-flex;align-items:center;gap:16px;">
+    <a href="openings_list.html" class="back-link lang-element-ja">← 一覧へ戻る</a>
+    <a href="openings_list.html" class="back-link lang-element-en">← Back to List</a>
+    <a href="index.html" class="back-link lang-element-ja">🏠 ホーム</a>
+    <a href="index.html?lang=en" class="back-link lang-element-en">🏠 Home</a>
+    </span>
+    <button id="langToggle" class="lang-switch-btn">English</button>
+  </div>
+</nav>
+
+<div class="app-container">
+  <h1 class="opening-title lang-element-ja">エイリアン・ギャンビット</h1>
+  <h1 class="opening-title lang-element-en">Alien Gambit</h1>
+
+  <div class="opening-intro">
+    <p class="lang-element-ja">💡 エイリアン・ギャンビットは、カロ・カン・ディフェンスに対して白が指す、とても大胆なギャンビットだよ。白は5.Ng5から6.Nxf7とナイトを捨てて、黒のキングを真ん中に引っぱり出すんだ。ブルガリアのチェス配信者Witty Alienさんが広めたことから、この名前がついたよ。コンピューターの評価では黒が有利だけれど、ブリッツなどの速い対局では、黒が正しく守るのはとてもむずかしいんだ。</p>
+    <p class="lang-element-en">💡 The Alien Gambit is a very bold gambit for White against the Caro-Kann Defense. With 5.Ng5 and 6.Nxf7, White gives up a knight and drags Black's king into the middle. It gets its name from the Bulgarian chess streamer Witty Alien, who made it popular. Engines say Black is better, but in fast games like blitz it is very hard for Black to defend correctly.</p>
+  </div>
+
+  <div class="board-wrap">
+    <div class="move-label" id="moveLabel"></div>
+    <div class="board-grid" id="boardGrid"></div>
+  </div>
+
+
+  <footer>© KitsuneChess</footer>
+</div>
+
+<div class="bottom-panel" id="bottomPanel">
+  <div class="commentary-row">
+    <img id="foxAvatar" class="fox-avatar" src="" alt="Jene">
+    <p class="commentary-text" id="commentaryText"></p>
+  </div>
+  <div class="lesson-controls">
+    <button id="btnPrev" class="lesson-btn">← 前へ</button>
+    <span class="lesson-progress" id="lessonProgress"></span>
+    <button id="btnNext" class="lesson-btn">次へ →</button>
+  </div>
+  <div id="shareRow" style="display:none;text-align:center;margin-top:10px;">
+    <button id="shareXBtn" style="background:#000;color:#fff;border:none;border-radius:20px;padding:8px 16px;font-family:'Crimson Pro',serif;font-weight:700;font-size:0.85rem;cursor:pointer;">🦊 𝕏でシェアする</button>
+    <div style="margin-top:8px;"><a id="matchCtaLink" href="match.html" style="display:inline-block;background:var(--brown);color:#fff;text-decoration:none;border-radius:20px;padding:8px 16px;font-family:'Crimson Pro',serif;font-weight:700;font-size:0.85rem;">⚔️ 覚えたら対局で試してみよう</a></div>
+    <div id="playCta" style="display:none;margin-top:6px;"><a href="https://play.google.com/store/apps/details?id=com.kitsunechess.chess" target="_blank" rel="noopener" style="display:inline-block;"><img id="playCtaImg" src="https://play.google.com/intl/ja/badges/static/images/badges/ja_badge_web_generic.png" alt="Google Play で手に入れよう" style="height:52px;width:auto;display:block;"></a></div>
+    <script>/* Android アプリの入り口：アプリの中・iPhone・ホーム画面に追加した人には出さない */(function(){try{var ua=navigator.userAgent||"";var app=(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true||(document.referrer||"").indexOf("android-app://")===0||ua.indexOf("KitsuneChessApp")>=0||!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());try{if(sessionStorage.getItem("kcIsApp")==="1")app=true;}catch(e){}var ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);if(!app&&!ios)document.getElementById("playCta").style.display="block";}catch(e){}})();</script>
+  </div>
+</div>
+
+<script>
+const PIECE_IMG = {
+  wP: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PHBhdGggZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41IiBkPSJNMjIuNSA5Yy0yLjIxIDAtNCAxLjc5LTQgNCAwIC44OS4yOSAxLjcxLjc4IDIuMzhDMTcuMzMgMTYuNSAxNiAxOC41OSAxNiAyMWMwIDIuMDMuOTQgMy44NCAyLjQxIDUuMDMtMyAxLjA2LTcuNDEgNS41NS03LjQxIDEzLjQ3aDIzYzAtNy45Mi00LjQxLTEyLjQxLTcuNDEtMTMuNDcgMS40Ny0xLjE5IDIuNDEtMyAyLjQxLTUuMDMgMC0yLjQxLTEuMzMtNC41LTMuMjgtNS42Mi40OS0uNjcuNzgtMS40OS43OC0yLjM4IDAtMi4yMS0xLjc5LTQtNC00eiIvPjwvc3ZnPg==",
+  wN: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0yMiAxMGMxMC41IDEgMTYuNSA4IDE2IDI5SDE1YzAtOSAxMC02LjUgOC0yMSIvPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0yNCAxOGMuMzggMi45MS01LjU1IDcuMzctOCA5LTMgMi0yLjgyIDQuMzQtNSA0LTEuMDQyLS45NCAxLjQxLTMuMDQgMC0zLTEgMCAuMTkgMS4yMy0xIDItMSAwLTQuMDAzIDEtNC00IDAtMiA2LTEyIDYtMTJzMS44OS0xLjkgMi0zLjVjLS43My0uOTk0LS41LTItLjUtMyAxLTEgMyAyLjUgMyAyLjVoMnMuNzgtMS45OTIgMi41LTNjMSAwIDEgMyAxIDMiLz48cGF0aCBmaWxsPSIjMDAwIiBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDBtNS40MzMtOS43NWEuNSAxLjUgMzAgMSAxLS44NjYtLjUuNSAxLjUgMzAgMSAxIC44NjYuNSIvPjwvZz48L3N2Zz4=",
+  wB: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxnIGZpbGw9IiNmZmYiIHN0cm9rZS1saW5lY2FwPSJidXR0Ij48cGF0aCBkPSJNOSAzNmMzLjM5LS45NyAxMC4xMS40MyAxMy41LTIgMy4zOSAyLjQzIDEwLjExIDEuMDMgMTMuNSAyIDAgMCAxLjY1LjU0IDMgMi0uNjguOTctMS42NS45OS0zIC41LTMuMzktLjk3LTEwLjExLjQ2LTEzLjUtMS0zLjM5IDEuNDYtMTAuMTEuMDMtMTMuNSAxLTEuMzUuNDktMi4zMi40Ny0zLS41IDEuMzUtMS45NCAzLTIgMy0yeiIvPjxwYXRoIGQ9Ik0xNSAzMmMyLjUgMi41IDEyLjUgMi41IDE1IDAgLjUtMS41IDAtMiAwLTIgMC0yLjUtMi41LTQtMi41LTQgNS41LTEuNSA2LTExLjUtNS0xNS41LTExIDQtMTAuNSAxNC01IDE1LjUgMCAwLTIuNSAxLjUtMi41IDQgMCAwLS41LjUgMCAyeiIvPjxwYXRoIGQ9Ik0yNSA4YTIuNSAyLjUgMCAxIDEtNSAwIDIuNSAyLjUgMCAxIDEgNSAweiIvPjwvZz48cGF0aCBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBkPSJNMTcuNSAyNmgxME0xNSAzMGgxNW0tNy41LTE0LjV2NU0yMCAxOGg1Ii8+PC9nPjwvc3ZnPg==",
+  wR: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0iI2ZmZiIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJidXR0IiBkPSJNOSAzOWgyN3YtM0g5em0zLTN2LTRoMjF2NHptLTEtMjJWOWg0djJoNVY5aDV2Mmg1VjloNHY1Ii8+PHBhdGggZD0ibTM0IDE0LTMgM0gxNGwtMy0zIi8+PHBhdGggc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIGQ9Ik0zMSAxN3YxMi41SDE0VjE3Ii8+PHBhdGggZD0ibTMxIDI5LjUgMS41IDIuNWgtMjBsMS41LTIuNSIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIGQ9Ik0xMSAxNGgyMyIvPjwvZz48L3N2Zz4=",
+  wQ: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0iI2ZmZiIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIGQ9Ik04IDEyYTIgMiAwIDEgMS00IDAgMiAyIDAgMSAxIDQgMG0xNi41LTQuNWEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDBNNDEgMTJhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAwTTE2IDguNWEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDBNMzMgOWEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDAiLz48cGF0aCBzdHJva2UtbGluZWNhcD0iYnV0dCIgZD0iTTkgMjZjOC41LTEuNSAyMS0xLjUgMjcgMGwyLTEyLTcgMTFWMTFsLTUuNSAxMy41LTMtMTUtMyAxNS01LjUtMTRWMjVMNyAxNHoiLz48cGF0aCBzdHJva2UtbGluZWNhcD0iYnV0dCIgZD0iTTkgMjZjMCAyIDEuNSAyIDIuNSA0IDEgMS41IDEgMSAuNSAzLjUtMS41IDEtMS41IDIuNS0xLjUgMi41LTEuNSAxLjUuNSAyLjUuNSAyLjUgNi41IDEgMTYuNSAxIDIzIDAgMCAwIDEuNS0xIDAtMi41IDAgMCAuNS0xLjUtMS0yLjUtLjUtMi41LS41LTIgLjUtMy41IDEtMiAyLjUtMiAyLjUtNC04LjUtMS41LTE4LjUtMS41LTI3IDB6Ii8+PHBhdGggZmlsbD0ibm9uZSIgZD0iTTExLjUgMzBjMy41LTEgMTguNS0xIDIyIDBNMTIgMzMuNWM2LTEgMTUtMSAyMSAwIi8+PC9nPjwvc3ZnPg==",
+  wK: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIGQ9Ik0yMi41IDExLjYzVjZNMjAgOGg1Ii8+PHBhdGggZmlsbD0iI2ZmZiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIGQ9Ik0yMi41IDI1czQuNS03LjUgMy0xMC41YzAgMC0xLTIuNS0zLTIuNXMtMyAyLjUtMyAyLjVjLTEuNSAzIDMgMTAuNSAzIDEwLjUiLz48cGF0aCBmaWxsPSIjZmZmIiBkPSJNMTEuNSAzN2M1LjUgMy41IDE1LjUgMy41IDIxIDB2LTdzOS00LjUgNi0xMC41Yy00LTYuNS0xMy41LTMuNS0xNiA0VjI3di0zLjVjLTMuNS03LjUtMTMtMTAuNS0xNi00LTMgNiA1IDEwIDUgMTB6Ii8+PHBhdGggZD0iTTExLjUgMzBjNS41LTMgMTUuNS0zIDIxIDBtLTIxIDMuNWM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwIi8+PC9nPjwvc3ZnPg==",
+  bP: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PHBhdGggc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41IiBkPSJNMjIuNSA5YTQgNCAwIDAgMC0zLjIyIDYuMzggNi40OCA2LjQ4IDAgMCAwLS44NyAxMC42NWMtMyAxLjA2LTcuNDEgNS41NS03LjQxIDEzLjQ3aDIzYzAtNy45Mi00LjQxLTEyLjQxLTcuNDEtMTMuNDdhNi40NiA2LjQ2IDAgMCAwLS44Ny0xMC42NUE0LjAxIDQuMDEgMCAwIDAgMjIuNSA5eiIvPjwvc3ZnPg==",
+  bN: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIGZpbGw9IiMwMDAiIGQ9Ik0yMiAxMGMxMC41IDEgMTYuNSA4IDE2IDI5SDE1YzAtOSAxMC02LjUgOC0yMSIvPjxwYXRoIGZpbGw9IiMwMDAiIGQ9Ik0yNCAxOGMuMzggMi45MS01LjU1IDcuMzctOCA5LTMgMi0yLjgyIDQuMzQtNSA0LTEuMDQtLjk0IDEuNDEtMy4wNCAwLTMtMSAwIC4xOSAxLjIzLTEgMiAtMSAwLTQgMS00LTQgMC0yIDYtMTIgNi0xMnMxLjg5LTEuOSAyLTMuNWMtLjczLTEtLjUtMi0uNS0zIDEtMSAzIDIuNSAzIDIuNWgycy43OC0yIDIuNS0zYzEgMCAxIDMgMSAzIi8+PHBhdGggZmlsbD0iI2VjZWNlYyIgc3Ryb2tlPSIjZWNlY2VjIiBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDBtNS40My05Ljc1YS41IDEuNSAzMCAxIDEtLjg2LS41LjUgMS41IDMwIDEgMSAuODYuNSIvPjxwYXRoIGZpbGw9IiNlY2VjZWMiIHN0cm9rZT0ibm9uZSIgZD0ibTI0LjU1IDEwLjQtLjQ1IDEuNDUuNS4xNWMzLjE1IDEgNS42NSAyLjQ5IDcuOSA2Ljc1UzM1Ljc1IDI5LjA2IDM1LjI1IDM5bC0uMDUuNWgyLjI1bC4wNS0uNWMuNS0xMC4wNi0uODgtMTYuODUtMy4yNS0yMS4zNHMtNS43OS02LjY0LTkuMTktNy4xNnoiLz48L2c+PC9zdmc+",
+  bB: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxnIGZpbGw9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJidXR0Ij48cGF0aCBkPSJNOSAzNmMzLjQtMSAxMC4xLjQgMTMuNS0yIDMuNCAyLjQgMTAuMSAxIDEzLjUgMiAwIDAgMS42LjUgMyAyLS43IDEtMS42IDEtMyAuNS0zLjQtMS0xMC4xLjUtMTMuNS0xLTMuNCAxLjUtMTAuMSAwLTEzLjUgMS0xLjQuNS0yLjMuNS0zLS41IDEuNC0yIDMtMiAzLTJ6Ii8+PHBhdGggZD0iTTE1IDMyYzIuNSAyLjUgMTIuNSAyLjUgMTUgMCAuNS0xLjUgMC0yIDAtMiAwLTIuNS0yLjUtNC0yLjUtNCA1LjUtMS41IDYtMTEuNS01LTE1LjUtMTEgNC0xMC41IDE0LTUgMTUuNSAwIDAtMi41IDEuNS0yLjUgNCAwIDAtLjUuNSAwIDJ6Ii8+PHBhdGggZD0iTTI1IDhhMi41IDIuNSAwIDEgMS01IDAgMi41IDIuNSAwIDEgMSA1IDB6Ii8+PC9nPjxwYXRoIHN0cm9rZT0iI2VjZWNlYyIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgZD0iTTE3LjUgMjZoMTBNMTUgMzBoMTVtLTcuNS0xNC41djVNMjAgMThoNSIvPjwvZz48L3N2Zz4=",
+  bR: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJidXR0IiBkPSJNOSAzOWgyN3YtM0g5em0zLjUtNyAxLjUtMi41aDE3bDEuNSAyLjV6bS0uNSA0di00aDIxdjR6Ii8+PHBhdGggc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIGQ9Ik0xNCAyOS41di0xM2gxN3YxM3oiLz48cGF0aCBzdHJva2UtbGluZWNhcD0iYnV0dCIgZD0iTTE0IDE2LjUgMTEgMTRoMjNsLTMgMi41ek0xMSAxNFY5aDR2Mmg1VjloNXYyaDVWOWg0djV6Ii8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZWNlY2VjIiBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBzdHJva2Utd2lkdGg9IjEiIGQ9Ik0xMiAzNS41aDIxbS0yMC00aDE5bS0xOC0yaDE3bS0xNy0xM2gxN00xMSAxNGgyMyIvPjwvZz48L3N2Zz4=",
+  bQ: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxnIHN0cm9rZT0ibm9uZSI+PGNpcmNsZSBjeD0iNiIgY3k9IjEyIiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMTQiIGN5PSI5IiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMjIuNSIgY3k9IjgiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzMSIgY3k9IjkiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzOSIgY3k9IjEyIiByPSIyLjc1Ii8+PC9nPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJidXR0IiBkPSJNOSAyNmM4LjUtMS41IDIxLTEuNSAyNyAwbDIuNS0xMi41TDMxIDI1bC0uMy0xNC4xLTUuMiAxMy42LTMtMTQuNS0zIDE0LjUtNS4yLTEzLjZMMTQgMjUgNi41IDEzLjV6Ii8+PHBhdGggc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIGQ9Ik05IDI2YzAgMiAxLjUgMiAyLjUgNCAxIDEuNSAxIDEgLjUgMy41LTEuNSAxLTEuNSAyLjUtMS41IDIuNS0xLjUgMS41LjUgMi41LjUgMi41IDYuNSAxIDE2LjUgMSAyMyAwIDAgMCAxLjUtMSAwLTIuNSAwIDAgLjUtMS41LTEtMi41LS41LTIuNS0uNS0yIC41LTMuNSAxLTIgMi41LTIgMi41LTQtOC41LTEuNS0xOC41LTEuNS0yNyAweiIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJidXR0IiBkPSJNMTEgMzguNWEzNSAzNSAxIDAgMCAyMyAwIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZWNlY2VjIiBkPSJNMTEgMjlhMzUgMzUgMSAwIDEgMjMgMG0tMjEuNSAyLjVoMjBtLTIxIDNhMzUgMzUgMSAwIDAgMjIgMG0tMjMgM2EzNSAzNSAxIDAgMCAyNCAwIi8+PC9nPjwvc3ZnPg==",
+  bK: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0NSA0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIGQ9Ik0yMi41IDExLjZWNiIvPjxwYXRoIGZpbGw9IiMwMDAiIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBkPSJNMjIuNSAyNXM0LjUtNy41IDMtMTAuNWMwIDAtMS0yLjUtMy0yLjVzLTMgMi41LTMgMi41Yy0xLjUgMyAzIDEwLjUgMyAxMC41Ii8+PHBhdGggZmlsbD0iIzAwMCIgZD0iTTExLjUgMzdhMjIuMyAyMi4zIDAgMCAwIDIxIDB2LTdzOS00LjUgNi0xMC41Yy00LTYuNS0xMy41LTMuNS0xNiA0VjI3di0zLjVjLTMuNS03LjUtMTMtMTAuNS0xNi00LTMgNiA1IDEwIDUgMTB6Ii8+PHBhdGggc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgZD0iTTIwIDhoNSIvPjxwYXRoIHN0cm9rZT0iI2VjZWNlYyIgZD0iTTMyIDI5LjVzOC41LTQgNi05LjdDMzQuMSAxNCAyNSAxOCAyMi41IDI0LjZ2Mi4xLTIuMUMyMCAxOCA5LjkgMTQgNyAxOS45Yy0yLjUgNS42IDQuOCA5IDQuOCA5Ii8+PHBhdGggc3Ryb2tlPSIjZWNlY2VjIiBkPSJNMTEuNSAzMGM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwbS0yMSAzLjVjNS41LTMgMTUuNS0zIDIxIDAiLz48L2c+PC9zdmc+",
+};
+
+// ============================================================
+// JENE'S FACES
+// ============================================================
+const FOX_WELCOME_SRC = "https://raw.githubusercontent.com/swallowtail1056-collab/Kitsune/main/jene_welcome.png";
+const FOX_HAPPY_SRC   = "https://raw.githubusercontent.com/swallowtail1056-collab/Kitsune/main/jene_happy.png";
+const FOX_NORMAL_SRC  = "https://raw.githubusercontent.com/swallowtail1056-collab/Kitsune/main/jene_normal.png";
+const FOX_SRC         = "https://raw.githubusercontent.com/swallowtail1056-collab/Kitsune/main/jene_quiz.png";
+const FOX_WINK_SRC    = "https://raw.githubusercontent.com/swallowtail1056-collab/Kitsune/main/jene_wink.png";
+const FOX_BY_MOOD = { welcome:FOX_WELCOME_SRC, normal:FOX_NORMAL_SRC, happy:FOX_HAPPY_SRC, quiz:FOX_SRC, wink:FOX_WINK_SRC };
+
+// ============================================================
+// 初期配置
+// ============================================================
+const initialBoard = [
+  ['r','n','b','q','k','b','n','r'],
+  ['p','p','p','p','p','p','p','p'],
+  ['','','','','','','',''],
+  ['','','','','','','',''],
+  ['','','','','','','',''],
+  ['','','','','','','',''],
+  ['P','P','P','P','P','P','P','P'],
+  ['R','N','B','Q','K','B','N','R']
+];
+
+// ============================================================
+// レッスンステップ（手・解説・ジーンの表情）
+// ============================================================
+const LESSON_STEPS = [
+  {"move": null, "moveLabel": {"ja": "開始局面", "en": "Starting Position"}, "ja": "エイリアン・ギャンビットのレッスンを始めるよ！このページでは、カロ・カン・ディフェンスに対して、白が6手目でナイトを捨てて黒のキングを攻める、とても大胆なギャンビットを見ていくよ。コンピューターの評価はよくないけれど、速い対局では黒が正しく守るのはとても難しいんだ。一手ずつジーンと一緒に、白のねらいを確かめよう。", "en": "Let's start the Alien Gambit lesson! On this page we look at a very bold gambit against the Caro-Kann Defense, where White gives up a knight on move 6 to attack Black's king. Engines don't like it, but in fast games it's very hard for Black to defend correctly. Let's check White's ideas one move at a time with Jene.", "fox": "welcome"},
+  {"move": {"from": [6, 4], "to": [4, 4]}, "moveLabel": {"ja": "1. e4", "en": "1. e4"}, "ja": "白はポーンをe4へ進めるよ。白は中央のマスを押さえながら、ビショップとクイーンが動く道を開けるんだ。", "en": "White pushes the pawn to e4. White takes control of central squares and opens lines for the bishop and queen.", "fox": "normal"},
+  {"move": {"from": [1, 2], "to": [2, 2]}, "moveLabel": {"ja": "1...c6", "en": "1...c6"}, "ja": "黒はポーンをc6へ進めて、<a href='caro_kann.html'>カロ・カン・ディフェンス</a>に入るよ。黒は次にd5と突いたときに、そのポーンをc6のポーンで支えられるように準備するんだ。", "en": "Black pushes the pawn to c6, entering the <a href='caro_kann.html?lang=en'>Caro-Kann Defense</a>. Black prepares to support the d5 pawn with the c6 pawn when it's pushed next.", "fox": "normal"},
+  {"move": {"from": [6, 3], "to": [4, 3]}, "moveLabel": {"ja": "2. d4", "en": "2. d4"}, "ja": "白はポーンをd4へ進めるよ。白はe4とd4の2つのポーンで中央を大きく押さえるんだ。", "en": "White pushes the pawn to d4. With pawns on e4 and d4, White takes a big grip on the center.", "fox": "normal"},
+  {"move": {"from": [1, 3], "to": [3, 3]}, "moveLabel": {"ja": "2...d5", "en": "2...d5"}, "ja": "黒はポーンをd5へ進めるよ。黒は白のe4のポーンを攻撃して、中央を争うんだ。", "en": "Black pushes the pawn to d5. Black attacks White's e4 pawn and fights for the center.", "fox": "normal"},
+  {"move": {"from": [7, 1], "to": [5, 2]}, "moveLabel": {"ja": "3. Nc3", "en": "3. Nc3"}, "ja": "白はナイトをc3へ出すよ。白のナイトは、e4のポーンを守っているんだ。", "en": "White develops the knight to c3. White's knight protects the pawn on e4.", "fox": "normal"},
+  {"move": {"from": [3, 3], "to": [4, 4]}, "moveLabel": {"ja": "3...dxe4", "en": "3...dxe4"}, "ja": "黒はポーンでe4にいた白のポーンを取るよ。黒は中央のポーンを交換して、駒を出しやすくするんだ。", "en": "Black's pawn captures White's pawn on e4. Black trades off a central pawn to make development easier.", "fox": "normal"},
+  {"move": {"from": [5, 2], "to": [4, 4]}, "moveLabel": {"ja": "4. Nxe4", "en": "4. Nxe4"}, "ja": "白はナイトでe4を取り返すよ。白のナイトは中央の強いマスに立ったんだ。", "en": "White's knight recaptures on e4. White's knight now stands on a strong central square.", "fox": "normal"},
+  {"move": {"from": [0, 6], "to": [2, 5]}, "moveLabel": {"ja": "4...Nf6", "en": "4...Nf6"}, "ja": "黒はナイトをf6へ出すよ。黒のナイトは、e4にいる白のナイトを攻撃しているんだ。", "en": "Black develops the knight to f6. Black's knight attacks White's knight on e4.", "fox": "normal"},
+  {"move": {"from": [4, 4], "to": [3, 6]}, "moveLabel": {"ja": "5. Ng5（エイリアン・ギャンビット！）", "en": "5. Ng5 (Alien Gambit!)"}, "ja": "白はナイトをg5へ動かすよ！白のナイトは、黒のキングを守っているf7のポーンをねらっているんだ。ここからがエイリアン・ギャンビットの始まりだよ。", "en": "White moves the knight to g5! White's knight eyes the f7 pawn, which protects Black's king. This is where the Alien Gambit begins.", "fox": "happy", "jaMore": "黒はここで5...h6と突かずに、5...c5や5...e6と落ち着いて指すと、白のナイト捨てをさせずに安全に戦えるよ。", "enMore": "Instead of 5...h6, Black can play calmly with 5...c5 or 5...e6 and avoid the knight sacrifice altogether."},
+  {"move": {"from": [1, 7], "to": [2, 7]}, "moveLabel": {"ja": "5...h6", "en": "5...h6"}, "ja": "黒はポーンをh6へ進めて、g5のナイトを追い払おうとするよ。ふつうなら白のナイトは下がるところなんだ。白の番だよ。白はどこへナイトを動かすかな？考えてみよう！", "en": "Black pushes the pawn to h6 to chase the knight away from g5. Normally White's knight would retreat. It's White's move. Where will the knight go? Think about it!", "fox": "quiz"},
+  {"move": {"from": [3, 6], "to": [1, 5]}, "moveLabel": {"ja": "6. Nxf7!?", "en": "6. Nxf7!?"}, "ja": "白はナイトでf7にいた黒のポーンを取るよ！白はナイト1枚を捨てて、黒のキングのまわりを守るポーンをこわしたんだ。これがエイリアン・ギャンビットの中心の手だよ。", "en": "White's knight captures Black's pawn on f7! White gives up a knight to break the pawn shield around Black's king. This is the key move of the Alien Gambit.", "fox": "happy"},
+  {"move": {"from": [0, 4], "to": [1, 5]}, "moveLabel": {"ja": "6...Kxf7", "en": "6...Kxf7"}, "ja": "黒はキングでf7のナイトを取り返すよ。黒はナイト1枚得をしたけれど、キングが真ん中に出てきてしまったんだ。", "en": "Black's king recaptures the knight on f7. Black is a knight up, but the king has come out into the middle.", "fox": "normal"},
+  {"move": {"from": [7, 6], "to": [5, 5]}, "moveLabel": {"ja": "7. Nf3", "en": "7. Nf3"}, "ja": "白はもう一つのナイトをf3へ出すよ。白のナイトは、次にe5へ跳んでチェックをかける準備をしているんだ。", "en": "White develops the other knight to f3. White's knight prepares to jump to e5 with check.", "fox": "normal", "jaMore": "黒がここで7...Bg4と指すと、白は8.Ne5+と跳んで、キングとg4のビショップを同時にねらうフォークになるよ。", "enMore": "If Black plays 7...Bg4 here, White jumps 8.Ne5+, forking the king and the bishop on g4."},
+  {"move": {"from": [0, 2], "to": [3, 5]}, "moveLabel": {"ja": "7...Bf5", "en": "7...Bf5"}, "ja": "黒はビショップをf5へ出すよ。黒は駒を展開しながら、白のナイトがe5に来るのに備えるんだ。", "en": "Black develops the bishop to f5. Black brings out a piece while getting ready for White's knight coming to e5.", "fox": "normal"},
+  {"move": {"from": [5, 5], "to": [3, 4]}, "moveLabel": {"ja": "8. Ne5+", "en": "8. Ne5+"}, "ja": "白はナイトをe5へ動かして、チェックをかけるよ。白のナイトは、黒のキングを中央から追い立てているんだ。", "en": "White moves the knight to e5 with check. White's knight drives Black's king from the center.", "fox": "normal"},
+  {"move": {"from": [1, 5], "to": [0, 6]}, "moveLabel": {"ja": "8...Kg8", "en": "8...Kg8"}, "ja": "黒はキングをg8へ逃がすよ。でも、黒のh8のルークは閉じ込められていて、すぐには戦いに参加できないんだ。", "en": "Black moves the king to g8. But Black's rook on h8 is shut in and can't join the fight right away.", "fox": "normal"},
+  {"move": {"from": [7, 5], "to": [4, 2]}, "moveLabel": {"ja": "9. Bc4+", "en": "9. Bc4+"}, "ja": "白はビショップをc4へ出して、チェックをかけるよ。白のビショップは、g8の黒のキングへ向かう斜めの道をねらっているんだ。", "en": "White develops the bishop to c4 with check. White's bishop aims down the diagonal toward Black's king on g8.", "fox": "happy"},
+  {"move": {"from": [1, 4], "to": [2, 4]}, "moveLabel": {"ja": "9...e6", "en": "9...e6"}, "ja": "黒はポーンをe6へ進めて、チェックを防ぐよ。黒のポーンは、白のビショップの道をふさいだんだ。", "en": "Black blocks the check by pushing the pawn to e6. Black's pawn cuts off White's bishop's path.", "fox": "normal"},
+  {"move": {"from": [6, 6], "to": [4, 6]}, "moveLabel": {"ja": "10. g4!", "en": "10. g4!"}, "ja": "白はポーンをg4へ進めて、f5の黒のビショップを追いかけるよ！白はポーンで黒のキングサイドに攻めかかり、黒にむずかしい守りを強いるんだ。白はナイト1枚少ないけれど、速い対局では黒が正しい手を見つけるのはとても大変だよ。これで本譜は一段落、続きはぜひ自分で指してみてね！", "en": "White pushes the pawn to g4, chasing Black's bishop on f5! White storms Black's kingside with pawns and forces Black into a difficult defense. White is a knight down, but in a fast game it's very hard for Black to find the right moves. That's the main line — try continuing the game yourself from here!", "fox": "happy", "jaMore": "コンピューターは、ここで黒が10...b5と指してc4のビショップを追い返すのが一番良いと評価しているよ。正しく守れば黒が有利なので、エイリアン・ギャンビットは、時間の短い対局で使うのがおすすめだよ。", "enMore": "Engines think Black's best here is 10...b5, kicking the bishop on c4. With correct defense Black is better, so the Alien Gambit is best used in fast games."}
+];
+
+const BUTTON_TEXT = { ja:{prev:'← 前へ', next:'次へ →'}, en:{prev:'← Prev', next:'Next →'} };
+
+let currentLang = 'ja';
+let currentStep = 0;
+let boardSnapshots = [];
+
+function pieceKey(p){
+  if(!p) return null;
+  return (p === p.toUpperCase() ? 'w' : 'b') + p.toUpperCase();
+}
+function cloneBoard(b){ return b.map(row => row.slice()); }
+
+function applyMove(board, move){
+  const nb = cloneBoard(board);
+  if(move){
+    const piece = nb[move.from[0]][move.from[1]];
+    nb[move.from[0]][move.from[1]] = '';
+    nb[move.to[0]][move.to[1]] = piece;
+    if(move.castle){
+      const rook = nb[move.castle.from[0]][move.castle.from[1]];
+      nb[move.castle.from[0]][move.castle.from[1]] = '';
+      nb[move.castle.to[0]][move.castle.to[1]] = rook;
+    }
+  }
+  return nb;
+}
+
+function buildSnapshots(){
+  let board = initialBoard;
+  boardSnapshots = [cloneBoard(board)];
+  for(let i = 1; i < LESSON_STEPS.length; i++){
+    board = applyMove(board, LESSON_STEPS[i].move);
+    boardSnapshots.push(cloneBoard(board));
+  }
+}
+
+function renderBoard(board){
+  const grid = document.getElementById('boardGrid');
+  grid.innerHTML = '';
+  const files = ['a','b','c','d','e','f','g','h'];
+  const ranks = ['8','7','6','5','4','3','2','1'];
+  for(let r = 0; r < 8; r++){
+    for(let c = 0; c < 8; c++){
+      const cell = document.createElement('div');
+      const isLight = (r + c) % 2 === 0;
+      cell.className = 'cell ' + (isLight ? 'light' : 'dark');
+      if(c === 0){
+        const rankLabel = document.createElement('span');
+        rankLabel.className = 'cell-label rank-label';
+        rankLabel.textContent = ranks[r];
+        cell.appendChild(rankLabel);
+      }
+      if(r === 7){
+        const fileLabel = document.createElement('span');
+        fileLabel.className = 'cell-label file-label';
+        fileLabel.textContent = files[c];
+        cell.appendChild(fileLabel);
+      }
+      const piece = board[r][c];
+      if(piece){
+        const key = pieceKey(piece);
+        if(PIECE_IMG[key]){
+          const img = document.createElement('img');
+          img.className = 'piece-img';
+          img.src = PIECE_IMG[key];
+          img.alt = key;
+          cell.appendChild(img);
+        }
+      }
+      grid.appendChild(cell);
+    }
+  }
+}
+
+function adjustBottomPadding(){
+  const panel = document.getElementById('bottomPanel');
+  const container = document.querySelector('.app-container');
+  if(panel && container){
+    container.style.paddingBottom = (panel.offsetHeight + 20) + 'px';
+  }
+}
+
+function shareOnX(message) {
+  const shareUrl = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(message) + '&url=' + encodeURIComponent(window.location.href);
+  window.open(shareUrl, '_blank', 'noopener,noreferrer,width=550,height=420');
+}
+
+function renderStep(){
+  const step = LESSON_STEPS[currentStep];
+  renderBoard(boardSnapshots[currentStep]);
+  document.getElementById('moveLabel').textContent = (step.moveLabel && step.moveLabel[currentLang]) || '';
+  const ctEl = document.getElementById('commentaryText');
+  const moreText = step[currentLang + 'More'];
+  ctEl.innerHTML = step[currentLang] + (moreText
+    ? '<details class="more-detail"><summary>' + (currentLang === 'ja' ? '💡 もっと詳しく知りたい方へ' : '💡 Want to know more?') + '</summary><div class="more-body">' + moreText + '</div></details>'
+    : '');
+  ctEl.scrollTop = 0;
+  const moreEl = ctEl.querySelector('details.more-detail');
+  if (moreEl) {
+    moreEl.addEventListener('toggle', function(){
+      if (moreEl.open) { ctEl.scrollTop = moreEl.offsetTop - ctEl.offsetTop; }
+      adjustBottomPadding();
+    });
+  }
+  document.getElementById('foxAvatar').src = FOX_BY_MOOD[step.fox] || FOX_BY_MOOD.normal;
+  document.getElementById('lessonProgress').textContent = currentStep + ' / ' + (LESSON_STEPS.length - 1);
+  document.getElementById('btnPrev').disabled = currentStep === 0;
+  document.getElementById('btnNext').disabled = currentStep === LESSON_STEPS.length - 1;
+  adjustBottomPadding();
+
+  const shareRow = document.getElementById('shareRow');
+  if (shareRow) {
+    if (currentStep === LESSON_STEPS.length - 1) {
+      const openingNameEl = document.querySelector('.opening-title.lang-element-' + currentLang);
+      const openingName = openingNameEl ? openingNameEl.textContent : '';
+      const msg = currentLang === 'ja'
+        ? '🦊 ' + openingName + 'をKitsuneChessで学んだよ!一手ずつ「なぜその手か」を教えてくれるよ'
+        : '🦊 Just learned the ' + openingName + ' on KitsuneChess! It explains why each move is played, step by step.';
+      const shareBtn = document.getElementById('shareXBtn');
+      shareBtn.textContent = currentLang === 'ja' ? '🦊 𝕏でシェアする' : '🦊 Share on 𝕏';
+      shareBtn.onclick = function() { shareOnX(msg); };
+      const matchLink = document.getElementById('matchCtaLink');
+      if (matchLink) matchLink.textContent = currentLang === 'ja' ? '⚔️ 覚えたら対局で試してみよう' : '⚔️ Try it in a real game';
+      const playImg = document.getElementById('playCtaImg');
+      if (playImg) { playImg.src = currentLang === 'ja' ? 'https://play.google.com/intl/ja/badges/static/images/badges/ja_badge_web_generic.png' : 'https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png'; playImg.alt = currentLang === 'ja' ? 'Google Play で手に入れよう' : 'Get it on Google Play'; }
+      shareRow.style.display = 'block';
+    } else {
+      shareRow.style.display = 'none';
+    }
+  }
+}
+
+function updateLanguageDisplay(lang){
+  currentLang = lang;
+  document.querySelectorAll('.lang-element-ja').forEach(el => el.style.display = lang === 'ja' ? 'block' : 'none');
+  document.querySelectorAll('.lang-element-en').forEach(el => el.style.display = lang === 'en' ? 'block' : 'none');
+  document.getElementById('langToggle').textContent = lang === 'ja' ? 'English' : '日本語';
+  document.getElementById('btnPrev').textContent = BUTTON_TEXT[lang].prev;
+  document.getElementById('btnNext').textContent = BUTTON_TEXT[lang].next;
+  renderStep();
+}
+
+document.addEventListener('DOMContentLoaded', function(){
+  buildSnapshots();
+
+  const urlParams = new URLSearchParams(window.location.search);
+  let lang = urlParams.get('lang') || window.location.hash.replace('#', '');
+  if(!lang){
+    const userLang = navigator.language || navigator.userLanguage;
+    lang = userLang.startsWith('ja') ? 'ja' : 'en';
+  }
+  updateLanguageDisplay(lang);
+
+  document.getElementById('langToggle').addEventListener('click', function(){
+    updateLanguageDisplay(currentLang === 'ja' ? 'en' : 'ja');
+  });
+  document.getElementById('btnNext').addEventListener('click', function(){
+    if(currentStep < LESSON_STEPS.length - 1){ currentStep++; renderStep(); }
+  });
+  document.getElementById('btnPrev').addEventListener('click', function(){
+    if(currentStep > 0){ currentStep--; renderStep(); }
+  });
+
+  window.addEventListener('resize', adjustBottomPadding);
+});
+</script>
+
+</body>
+</html>
