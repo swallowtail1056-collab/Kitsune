@@ -766,6 +766,33 @@ const PIECE_IMG = {
 // i18n
 // ============================================================
 let LANG = localStorage.getItem('selectedLang') === 'ja' ? 'ja' : 'en';
+// 日本語・英語のほかの言語（翻訳は i18n/practice.<言語>.json）。LANG は 'en' のままにして、表示だけ置きかえる
+const KC_PX_LANGS = ['de', 'fr', 'es', 'pt', 'pl'];
+const KC_PX_NAMES = { ja: '日本語', en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', pt: 'Português', pl: 'Polski' };
+let XL = null, PX = null;
+(function () {
+  let s = null, k = null; try { s = localStorage.getItem('selectedLang'); k = localStorage.getItem('kcUiLang'); } catch (e) {}
+  const nav = (navigator.language || '').slice(0, 2);
+  const c = s || k || nav;
+  if (KC_PX_LANGS.indexOf(c) !== -1) { XL = c; LANG = 'en'; }
+})();
+function TX(en) { return (XL && PX && PX.ui && PX.ui[en]) || en; }
+function kcL() { return (XL && PX && I18N[XL]) ? I18N[XL] : I18N[LANG]; }
+function kcDesc(op) { return (XL && PX && PX.desc && PX.desc[op.id]) || (typeof op.desc === 'object' ? (op.desc[LANG] || op.desc.ja) : op.desc); }
+function kcLoadPX(cb) {
+  if (!XL) { PX = null; return cb && cb(); }
+  fetch('i18n/practice.' + XL + '.json').then(r => r.json()).then(j => {
+    PX = j;
+    // I18N の英語をもとに、その言語の文に置きかえた辞書を作る（{n} はオープニング名）
+    const L = Object.assign({}, I18N.en);
+    Object.keys(j.t || {}).forEach(k => {
+      const v = j.t[k];
+      L[k] = (typeof I18N.en[k] === 'function') ? (n => v.replace('{n}', n)) : v;
+    });
+    I18N[XL] = L;
+    cb && cb();
+  }).catch(() => { XL = null; PX = null; cb && cb(); });
+}
 
 const OPENING_NAMES_EN = {
   'ルイ・ロペス':'Ruy Lopez','イタリアン':'Italian Game',
@@ -968,13 +995,14 @@ const I18N = {
 };
 
 function t(key, arg) {
-  const d = I18N[LANG];
+  const d = kcL();
   if (typeof d[key] === 'function') return d[key](arg);
   return d[key] !== undefined ? d[key] : key;
 }
 
 function opName(op) {
   if (!op) return '';
+  if (XL && PX && PX.names && PX.names[op.id]) return PX.names[op.id];
   return LANG === 'en' ? (OPENING_NAMES_EN[op.name] || op.name) : op.name;
 }
 
@@ -1431,7 +1459,7 @@ function foxSay(type, customMsg) {
   const bubble = document.getElementById('foxBubble');
   const foxImg = document.getElementById('foxImg');
   if (!bubble) return;
-  const msgs = customMsg ? [customMsg] : (I18N[LANG][type] || ['🦊']);
+  const msgs = customMsg ? [customMsg] : (kcL()[type] || ['🦊']);
   const msg = msgs[Math.floor(Math.random() * msgs.length)];
   bubble.textContent = msg;
   bubble.className = 'fox-bubble' + (type === 'foxComplete' ? ' celebrate' : '');
@@ -1493,7 +1521,7 @@ function buildQuizOpeningTabs() {
  const filtered = OPENINGS.filter(op => matchesQuizFilter(op) && matchesQuizSearch(op));
   if (filtered.length === 0) {
     c.innerHTML = '<div style="font-size:0.85rem;color:var(--text-muted);padding:6px;">' +
-      (LANG==='ja' ? '該当するオープニングがありません' : 'No openings found') + '</div>';
+      (LANG==='ja' ? '該当するオープニングがありません' : TX('No openings found')) + '</div>';
     return;
   }
   filtered.forEach(op => {
@@ -1561,16 +1589,16 @@ function answerQuiz(chosen,correct) {
     if(b.textContent===correct) b.classList.add('correct');
     else if(b.textContent===chosen&&chosen!==correct) b.classList.add('wrong');
   });
-  const L=I18N[LANG];
+  const L=kcL();
  if(chosen===correct){
     quizScore++;
-    result.textContent=LANG==='ja'?'✓ 正解！🎉':'✓ Correct! 🎉';
+    result.textContent=LANG==='ja'?'✓ 正解！🎉':TX('✓ Correct! 🎉');
     result.className='quiz-result good';
     const cm=L.quizCorrectMsgs;
     quizFoxSay(cm[Math.floor(Math.random()*cm.length)],true);
     playCorrect();
   } else {
-    result.textContent=LANG==='ja'?('✗ 不正解。正解は「'+correct+'」'):('✗ Wrong. Answer: '+correct);
+    result.textContent=LANG==='ja'?('✗ 不正解。正解は「'+correct+'」'):(TX('✗ Wrong. Answer: ')+correct);
     result.className='quiz-result bad';
     const wm=L.quizWrongMsgs;
     quizFoxSay(wm[Math.floor(Math.random()*wm.length)]);
@@ -1588,7 +1616,7 @@ function showQuizFinal() {
   const finalBox=document.getElementById('quizFinalBox');
   const scoreFinal=document.getElementById('quizScoreFinal');
   finalBox.style.display='block';
-  const L=I18N[LANG];
+  const L=kcL();
   let grade,foxMsg;
   if(pct===100)    {grade=L.quizGrade100;foxMsg=L.quizFox100;startConfetti();launchKusudama();playFanfare();}
   else if(pct>=80) {grade=L.quizGrade80; foxMsg=L.quizFox80; startConfetti();playFanfare();}
@@ -1657,16 +1685,39 @@ function toggleTheme() {
 }
 applyTheme();
 
+// 🌐 言語ボタン：日本語・English・Deutsch… から選ぶメニュー
+function kcLangBtnText() { return '🌐 ' + (XL || LANG).toUpperCase(); }
+function kcSetLang(code) {
+  try { localStorage.setItem('selectedLang', code); localStorage.setItem('kcUiLang', code); } catch (e) {}
+  if (KC_PX_LANGS.indexOf(code) !== -1) { XL = code; LANG = 'en'; } else { XL = null; LANG = code === 'ja' ? 'ja' : 'en'; }
+  document.documentElement.lang = XL || LANG;
+  const langBtn = document.getElementById('btnLang');
+  if (langBtn) langBtn.textContent = kcLangBtnText();
+  kcLoadPX(() => { applyLang(); if (langBtn) langBtn.textContent = kcLangBtnText(); });
+}
 function toggleLang(btn) {
-  LANG=LANG==='ja'?'en':'ja';
-  localStorage.setItem('selectedLang', LANG);
-  const langBtn=document.getElementById('btnLang');
-  if(langBtn) langBtn.textContent=LANG==='ja'?'EN':'JP';
-  applyLang();
+  let m = document.getElementById('kcLangMenu');
+  if (m) { m.remove(); return; }
+  m = document.createElement('div'); m.id = 'kcLangMenu';
+  const r = btn.getBoundingClientRect();
+  m.style.cssText = 'position:fixed;z-index:9999;top:' + (r.bottom + 4) + 'px;right:' + Math.max(8, window.innerWidth - r.right) + 'px;background:#fffaf0;color:#3b2a1a;border:2px solid #7a4a1e;border-radius:10px;padding:4px;box-shadow:0 4px 12px rgba(0,0,0,.2);min-width:150px;';
+  const cur = XL || LANG;
+  ['ja', 'en'].concat(KC_PX_LANGS).forEach(code => {
+    const b = document.createElement('button');
+    b.textContent = (code === cur ? '✓ ' : '') + KC_PX_NAMES[code];
+    b.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:none;padding:8px 10px;font-size:0.95rem;cursor:pointer;color:inherit;font-family:inherit;';
+    b.onclick = (e) => { e.stopPropagation(); m.remove(); kcSetLang(code); };
+    m.appendChild(b);
+  });
+  document.body.appendChild(m);
+  // メニューの外をタップしたら閉じる（言語ボタン自体のタップは除く）
+  if (window.__kcLangOff) document.removeEventListener('click', window.__kcLangOff);
+  window.__kcLangOff = function (e) { if (btn.contains(e.target)) return; const mm = document.getElementById('kcLangMenu'); if (mm) mm.remove(); document.removeEventListener('click', window.__kcLangOff); window.__kcLangOff = null; };
+  setTimeout(() => { if (window.__kcLangOff) document.addEventListener('click', window.__kcLangOff); }, 0);
 }
 
 function applyLang() {
-  const L=I18N[LANG];
+  const L=kcL();
   const navBtns=document.querySelectorAll('.nav-btn:not(#btnLang)');
 if(navBtns[0]) navBtns[0].textContent=L.navPlay;
 if(navBtns[1]) navBtns[1].textContent=L.navQuiz;
@@ -1690,7 +1741,7 @@ if(navBtns[2]) navBtns[2].textContent=L.navPuzzle;
   if(chips[1]) chips[1].textContent=L.scoreWrong;
   if(chips[2]) chips[2].textContent=L.scoreCompleted;
   const it=document.getElementById('infoText');
-  if(it) it.textContent=S.opening?(typeof S.opening.desc==='object'?(S.opening.desc[LANG]||S.opening.desc.ja):S.opening.desc):L.infoDefault;
+  if(it) it.textContent=S.opening?(XL?kcDesc(S.opening):(getOpeningTip(S.opening.id)||kcDesc(S.opening))):L.infoDefault;
   updateGuideLinks();
   const sm=document.getElementById('statusMsg');
   if(sm&&!S.opening) sm.textContent=L.statusDefault;
@@ -1714,71 +1765,71 @@ if(navBtns[2]) navBtns[2].textContent=L.navPuzzle;
   if(overlayBtns[0]) overlayBtns[0].textContent=L.btnAgain;
   if(overlayBtns[1]) overlayBtns[1].textContent=L.btnClose;
   const osb=document.getElementById('openingSearch');
-  if(osb) osb.placeholder = LANG==='ja' ? '🔍 オープニング名で検索' : '🔍 Search openings';
+  if(osb) osb.placeholder = LANG==='ja' ? '🔍 オープニング名で検索' : TX('🔍 Search openings');
   const qosb=document.getElementById('quizOpeningSearch');
-  if(qosb) qosb.placeholder = LANG==='ja' ? '🔍 オープニング名で検索' : '🔍 Search openings';
+  if(qosb) qosb.placeholder = LANG==='ja' ? '🔍 オープニング名で検索' : TX('🔍 Search openings');
  // フィルターラベル
   const fll = document.getElementById('filterLevelLabel');
-  if(fll) fll.textContent = LANG==='ja' ? 'レベル' : 'Level';
+  if(fll) fll.textContent = LANG==='ja' ? 'レベル' : TX('Level');
   const fsl = document.getElementById('filterStyleLabel');
-  if(fsl) fsl.textContent = LANG==='ja' ? 'スタイル' : 'Style';
+  if(fsl) fsl.textContent = LANG==='ja' ? 'スタイル' : TX('Style');
   const fcl = document.getElementById('filterColorLabel');
-  if(fcl) fcl.textContent = LANG==='ja' ? '手番' : 'Color';
+  if(fcl) fcl.textContent = LANG==='ja' ? '手番' : TX('Color');
   // クイズフィルターラベル
   const qfll = document.getElementById('quizFilterLevelLabel');
-  if(qfll) qfll.textContent = LANG==='ja' ? 'レベル' : 'Level';
+  if(qfll) qfll.textContent = LANG==='ja' ? 'レベル' : TX('Level');
   const qfsl = document.getElementById('quizFilterStyleLabel');
-  if(qfsl) qfsl.textContent = LANG==='ja' ? 'スタイル' : 'Style';
+  if(qfsl) qfsl.textContent = LANG==='ja' ? 'スタイル' : TX('Style');
   const qfcl = document.getElementById('quizFilterColorLabel');
-  if(qfcl) qfcl.textContent = LANG==='ja' ? '手番' : 'Color';
+  if(qfcl) qfcl.textContent = LANG==='ja' ? '手番' : TX('Color');
   // クイズフィルターボタン
   document.querySelectorAll('.filter-btn[data-filter^="quiz"][data-ja][data-en]').forEach(btn => {
-    btn.textContent = LANG==='ja' ? btn.dataset.ja : btn.dataset.en;
+    btn.textContent = LANG==='ja' ? btn.dataset.ja : TX(btn.dataset.en);
   });
   // フィルターボタン
   document.querySelectorAll('.filter-btn[data-ja][data-en]').forEach(btn => {
-    btn.textContent = LANG==='ja' ? btn.dataset.ja : btn.dataset.en;
+    btn.textContent = LANG==='ja' ? btn.dataset.ja : TX(btn.dataset.en);
     });
     // 練習ページのドロップダウン(レベル・スタイル・手番)
 document.querySelectorAll('#filterLevel option, #filterStyle option, #filterColor option, #quizFilterLevelSel option, #quizFilterStyleSel option, #quizFilterColorSel option').forEach(opt => {
-  opt.textContent = LANG==='ja' ? opt.dataset.ja : opt.dataset.en;
+  opt.textContent = LANG==='ja' ? opt.dataset.ja : TX(opt.dataset.en);
 
  // 💡 新設された4つのメニューボタン（.lang-text）を一斉に切り替える処理
   document.querySelectorAll('.chess-articles-menu .lang-text').forEach(button => {
     const jaText = button.getAttribute('data-ja');
     const enText = button.getAttribute('data-en');
-   button.textContent = (LANG === 'ja') ? jaText : enText;
+   button.textContent = (LANG === 'ja') ? jaText : TX(enText);
   });
   }); 
   // パズルページの見出し(box-card h3)
   document.querySelectorAll('#page-puzzle .lang-text').forEach(el => {
     const jaText = el.getAttribute('data-ja');
     const enText = el.getAttribute('data-en');
-    if (jaText && enText) el.textContent = LANG === 'ja' ? jaText : enText;
+    if (jaText && enText) el.textContent = LANG === 'ja' ? jaText : TX(enText);
   });
   document.querySelectorAll('footer .lang-text').forEach(el => {
     const jaText = el.getAttribute('data-ja');
     const enText = el.getAttribute('data-en');
-    if (jaText && enText) el.textContent = LANG === 'ja' ? jaText : enText;
+    if (jaText && enText) el.textContent = LANG === 'ja' ? jaText : TX(enText);
   });
   // 上記のどのエリアにも属さない.lang-text要素をまとめて切り替える(汎用処理)
   document.querySelectorAll('.lang-text[data-ja][data-en]').forEach(el => {
     const jaText = el.getAttribute('data-ja');
     const enText = el.getAttribute('data-en');
-    el.textContent = LANG === 'ja' ? jaText : enText;
+    el.textContent = LANG === 'ja' ? jaText : TX(enText);
   });
   if (typeof puzzleState !== 'undefined' && !puzzleState.awaitingNext) {
     setPuzzleStatus(LANG === 'ja'
       ? (puzzleChess.turn() === 'w' ? '白番です。正解の手を指してください。' : '黒番です。正解の手を指してください。')
-      : (puzzleChess.turn() === 'w' ? "White to move. Find the winning move." : "Black to move. Find the winning move."));
+      : (puzzleChess.turn() === 'w' ? TX("White to move. Find the winning move.") : TX("Black to move. Find the winning move.")));
   }
   buildOpeningTabs();
   buildQuizOpeningTabs();
   renderHistory();
   const hl=document.getElementById('historyLabel');
-  if(hl) hl.textContent='▸ '+(LANG==='ja'?'学習履歴':'History');
+  if(hl) hl.textContent='▸ '+(LANG==='ja'?'学習履歴':TX('History'));
   const bch=document.getElementById('btnClearHistory');
-  if(bch) bch.textContent=(LANG==='ja'?'🗑 履歴を消去':'🗑 Clear');
+  if(bch) bch.textContent=(LANG==='ja'?'🗑 履歴を消去':TX('🗑 Clear'));
 }
 
 // ============================================================
@@ -1809,8 +1860,8 @@ function renderCapturedPieces() {
   const wLine = fmtTaken(byWhite);
   const bLine = fmtTaken(byBlack);
   if (!wLine && !bLine) { el.textContent = ''; return; }
-  el.textContent = (LANG === 'ja' ? '白が獲得: ' : 'White captured: ') + (wLine || '-') + (diff > 0 ? ' (+' + diff + ')' : '') +
-    '　|　' + (LANG === 'ja' ? '黒が獲得: ' : 'Black captured: ') + (bLine || '-') + (diff < 0 ? ' (+' + (-diff) + ')' : '');
+  el.textContent = (LANG === 'ja' ? '白が獲得: ' : TX('White captured: ')) + (wLine || '-') + (diff > 0 ? ' (+' + diff + ')' : '') +
+    '　|　' + (LANG === 'ja' ? '黒が獲得: ' : TX('Black captured: ')) + (bLine || '-') + (diff < 0 ? ' (+' + (-diff) + ')' : '');
 }
 
 function renderBoard() {
@@ -1945,7 +1996,7 @@ function guidePageFor(op) {
 }
 function updateGuideLinks() {
   const url = guidePageFor(S.opening);
-  const txt = LANG === 'ja' ? '📖 このオープニングの詳しい解説を読む' : '📖 Read the full guide to this opening';
+  const txt = LANG === 'ja' ? '📖 このオープニングの詳しい解説を読む' : TX('📖 Read the full guide to this opening');
   ['guideLink', 'overlayGuideLink'].forEach(id => {
     const a = document.getElementById(id);
     if (!a) return;
@@ -1957,7 +2008,7 @@ function updateGuideLinks() {
 function selectOpening(id) {
   S.opening=OPENINGS.find(o=>o.id===id);
   const it=document.getElementById('infoText');
-  const desc = typeof S.opening.desc==='object'?(S.opening.desc[LANG]||S.opening.desc.ja):S.opening.desc;
+  const desc = kcDesc(S.opening);
   const tip = getOpeningTip(S.opening.id);
   if(it) it.textContent = tip || desc;
   updateGuideLinks();
@@ -2020,17 +2071,17 @@ function onCellClick(sq) {
       const legal=chess.moves({square:sq,verbose:true});
       const m=legal.find(x=>x.san===expectedSAN());
       S.validTargets=m?[m.to]:[];
-      if(!S.validTargets.length){setStatus(LANG==='ja'?'その駒は今動かすべきではありません。':'Not the right piece to move.','bad');S.selected=null;}
+      if(!S.validTargets.length){setStatus(LANG==='ja'?'その駒は今動かすべきではありません。':TX('Not the right piece to move.'),'bad');S.selected=null;}
       renderBoard();
     } else {doWrong(sq);}
   } else {
     if(!piece) return;
-    if(piece.color!==turn){setStatus((turn==='w'?t('white'):t('black'))+(LANG==='ja'?'の番です。':' to move.'),'bad');return;}
+    if(piece.color!==turn){setStatus((turn==='w'?t('white'):t('black'))+(LANG==='ja'?'の番です。':TX(' to move.')),'bad');return;}
     S.selected=sq;
     const legal=chess.moves({square:sq,verbose:true});
     const m=legal.find(x=>x.san===expectedSAN());
     S.validTargets=m?[m.to]:[];
-    if(!S.validTargets.length){setStatus(LANG==='ja'?'その駒は今動かすべきではありません。':'Not the right piece to move.','bad');S.selected=null;}
+    if(!S.validTargets.length){setStatus(LANG==='ja'?'その駒は今動かすべきではありません。':TX('Not the right piece to move.'),'bad');S.selected=null;}
     renderBoard();
   }
 }
@@ -2061,7 +2112,7 @@ function checkCompletion() {
   document.getElementById('overlayMsg').textContent=
     LANG==='ja'
       ?`「${opName(S.opening)}」${S.opening.moves.length}手 完了！ 正解: ${S.correct} ミス: ${S.wrong}`
-      :`${opName(S.opening)} — ${S.opening.moves.length} moves! Correct: ${S.correct} Wrong: ${S.wrong}`;
+      :`${opName(S.opening)} — ${S.opening.moves.length} ${TX('moves!')} ${TX('Correct:')} ${S.correct} ${TX('Wrong:')} ${S.wrong}`;
   setTimeout(()=>{foxOnComplete();launchKusudama();startConfetti();playFanfare();document.getElementById('overlay').classList.add('show');},300);
   return true;
 }
@@ -2191,7 +2242,7 @@ function buildOpeningTabs() {
   const filtered = OPENINGS.filter(op => matchesFilter(op) && matchesSearch(op));
   if (filtered.length === 0) {
     c.innerHTML = '<div style="font-size:0.85rem;color:var(--text-muted);padding:6px;">' +
-      (LANG==='ja' ? '該当するオープニングがありません' : 'No openings found') + '</div>';
+      (LANG==='ja' ? '該当するオープニングがありません' : TX('No openings found')) + '</div>';
     return;
   }
   filtered.forEach(op => {
@@ -2224,7 +2275,7 @@ function updateProgress() {
   const pf=document.getElementById('progressFill');
   const pt=document.getElementById('progressText');
   if(pf) pf.style.width=(total?done/total*100:0)+'%';
-  if(pt) pt.textContent=done+' / '+total+(LANG==='ja'?' 手':' moves');
+  if(pt) pt.textContent=done+' / '+total+(LANG==='ja'?' 手':TX(' moves'));
 }
 
 function updateScores() {
@@ -2351,7 +2402,7 @@ function renderHistory() {
   const history = loadHistory();
   if (history.length === 0) {
     list.innerHTML = '<div style="font-size:0.85rem;color:var(--text-muted);font-weight:600;">' +
-      (LANG==='ja'?'まだ記録がありません':'No records yet') + '</div>';
+      (LANG==='ja'?'まだ記録がありません':TX('No records yet')) + '</div>';
     return;
   }
   list.innerHTML = history.slice(0,8).map(h => {
@@ -2680,14 +2731,14 @@ const OPENING_TIPS = {
 
 function getOpeningTip(openingId) {
   const tip = OPENING_TIPS[openingId];
-  if (!tip) return '';
+  if (!tip || XL) return ''; // ほかの言語では、ヒントの代わりに説明文を出す
   const full = tip[LANG] || tip.ja;
   if (OPENING_PAGE_FILES[openingId]) {
     const teaserLen = 90;
     const teaser = full.length > teaserLen ? full.slice(0, teaserLen).trim() + '…' : full;
     const more = LANG === 'ja'
       ? ' くわしい解説とレッスンは一覧ページの個別ページにもあるよ！'
-      : ' A full lesson page is also available from the openings list!';
+      : TX(' A full lesson page is also available from the openings list!');
     return teaser + more;
   }
   return full;
@@ -2713,7 +2764,7 @@ function initWelcome() {
     if (!cd) return;
     cd.textContent = (LANG === 'ja')
       ? `${count}秒後に自動スタート... タップでスキップ`
-      : `Starting in ${count}s... Tap to skip`;
+      : TX('Starting in {n}s... Tap to skip').replace('{n}', count);
     if (count > 0) {
       count--;
       _welcomeCountdownTimer = setTimeout(updateCountdown, 1000);
@@ -2756,7 +2807,7 @@ function setWelcomeLang(lang, btn) {
 
   // 新規追加：ウェルカム画面のlang-text要素をまとめて切り替え
   document.querySelectorAll('#page-welcome .lang-text[data-ja][data-en]').forEach(el => {
-    el.textContent = isEn ? el.dataset.en : el.dataset.ja;
+    el.textContent = isEn ? TX(el.dataset.en) : el.dataset.ja;
   });
 }
 function goHome() {
@@ -2858,7 +2909,7 @@ function updateWrongCount() {
 function startReviewMode() {
   const wrong = loadWrongPuzzles();
   if (wrong.length === 0) {
-    setPuzzleStatus(LANG === 'ja' ? 'まだ間違えた問題はありません。' : 'No missed puzzles yet.', 'good');
+    setPuzzleStatus(LANG === 'ja' ? 'まだ間違えた問題はありません。' : TX('No missed puzzles yet.'), 'good');
     return;
   }
   puzzleState.reviewMode = true;
@@ -2872,7 +2923,7 @@ function advanceReviewMode() {
   puzzleState.reviewPos++;
   if (puzzleState.reviewPos >= puzzleState.reviewList.length) {
     puzzleState.reviewMode = false;
-    setPuzzleStatus(LANG === 'ja' ? '間違えた問題をすべて復習しました！' : 'You reviewed all missed puzzles!', 'good');
+    setPuzzleStatus(LANG === 'ja' ? '間違えた問題をすべて復習しました！' : TX('You reviewed all missed puzzles!'), 'good');
     return;
   }
   const order = puzzleState.reviewList[puzzleState.reviewPos];
@@ -2924,7 +2975,7 @@ function startPuzzle(idx) {
    clearPuzzleArrows();
   renderPuzzleBoard();
   setPuzzleStatus(LANG === 'ja' ? (puzzleChess.turn() === 'w' ? '白番です。正解の手を指してください。' : '黒番です。正解の手を指してください。')
-                                 : (puzzleChess.turn() === 'w' ? "White to move. Find the winning move." : "Black to move. Find the winning move."));
+                                 : (puzzleChess.turn() === 'w' ? TX("White to move. Find the winning move.") : TX("Black to move. Find the winning move.")));
 }
 
 function getPuzzleCellEl(sq) {
@@ -3025,7 +3076,7 @@ function advancePuzzleAfterPlayerMove() {
       if (puzzleState.moveIndex >= p.moves.length) {
         onPuzzleSolved();
       } else {
-        setPuzzleStatus(LANG === 'ja' ? '続きの正解の手を指してください。' : 'Find the next move.');
+        setPuzzleStatus(LANG === 'ja' ? '続きの正解の手を指してください。' : TX('Find the next move.'));
       }
     });
   }, 500);
@@ -3038,11 +3089,11 @@ function onPuzzleSolved() {
   document.getElementById('puzzleStreakVal').textContent = puzzleState.streak;
   const p = currentPuzzle();
   if (p.superhard) {
-    setPuzzleStatus(LANG === 'ja' ? '⚡ 激ムズ正解！素晴らしい！⚡' : '⚡ Super-hard SOLVED! Amazing! ⚡', 'good');
+    setPuzzleStatus(LANG === 'ja' ? '⚡ 激ムズ正解！素晴らしい！⚡' : TX('⚡ Super-hard SOLVED! Amazing! ⚡'), 'good');
     flashSuperhard();
     setFoxImg('sparkle');
   } else {
-    setPuzzleStatus(LANG === 'ja' ? '正解！🎉' : 'Correct! 🎉', 'good');
+    setPuzzleStatus(LANG === 'ja' ? '正解！🎉' : TX('Correct! 🎉'), 'good');
     setFoxImg(puzzleState.streak % 5 === 0 ? 'excited' : 'happy');
   }
  playCorrect();
@@ -3057,7 +3108,7 @@ function doPuzzleWrong(sq) {
   puzzleState.streak = 0;
   document.getElementById('puzzleStreakVal').textContent = 0;
 　 addWrongPuzzle(currentPuzzle().order);
-  setPuzzleStatus(LANG === 'ja' ? '不正解。ストリークが途切れました。もう一度試してください。' : 'Wrong. Streak reset. Try again.', 'bad');
+  setPuzzleStatus(LANG === 'ja' ? '不正解。ストリークが途切れました。もう一度試してください。' : TX('Wrong. Streak reset. Try again.'), 'bad');
   setFoxImg('confused');
   playWrong();
   puzzleState.selected = null; puzzleState.validTargets = [];
@@ -3147,7 +3198,7 @@ function showPuzzleAnswer() {
   const mv = legalNow.find(m => m.san === nextSan);
   clearPuzzleArrows();
   if (mv) drawPuzzleArrow(mv.from, mv.to);
-  setPuzzleStatus((LANG === 'ja' ? '正解: ' : 'Answer: ') + remainingMoves.join(' '), 'bad');
+  setPuzzleStatus((LANG === 'ja' ? '正解: ' : TX('Answer: ')) + remainingMoves.join(' '), 'bad');
   setFoxImg('sad');
   document.getElementById('btnPuzzleAnswer').style.display = 'none';
   document.getElementById('puzzleNextRow').style.display = '';
@@ -3252,8 +3303,9 @@ if (new URLSearchParams(location.search).get('guided') === '1') {
 }
 // 保存されている言語設定(なければ英語)を、読み込み直後に実際の表示へ反映する
 var _langBtn = document.getElementById('btnLang');
-if (_langBtn) _langBtn.textContent = LANG === 'ja' ? 'EN' : 'JP';
+if (_langBtn) _langBtn.textContent = kcLangBtnText();
 applyLang();
+if (XL) { document.documentElement.lang = XL; kcLoadPX(() => applyLang()); }
 </script>
  </body>
 </html>
