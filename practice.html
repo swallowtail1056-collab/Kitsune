@@ -403,6 +403,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 })(window,document,'script','dataLayer','GTM-KKPG2SSX');</script>
 <!-- End Google Tag Manager -->
   <script src="board-theme.js"></script>
+<style>html.kc-rtl p, html.kc-rtl h2, html.kc-rtl h3, html.kc-rtl summary, html.kc-rtl .tab-btn, html.kc-rtl #statusMsg, html.kc-rtl #infoText, html.kc-rtl .lang-text, html.kc-rtl .quiz-question, html.kc-rtl .quiz-result, html.kc-rtl #kcLangMenu button, html.kc-rtl #foxBubble, html.kc-rtl #quizFoxBubble, html.kc-rtl .overlay-msg, html.kc-rtl #overlay p { unicode-bidi: plaintext; } html.kc-rtl #infoText, html.kc-rtl #statusMsg { text-align: start; }</style>
 </head>
 <body>
 <!-- Google Tag Manager (noscript) -->
@@ -767,8 +768,8 @@ const PIECE_IMG = {
 // ============================================================
 let LANG = localStorage.getItem('selectedLang') === 'ja' ? 'ja' : 'en';
 // 日本語・英語のほかの言語（翻訳は i18n/practice.<言語>.json）。LANG は 'en' のままにして、表示だけ置きかえる
-const KC_PX_LANGS = ['de', 'fr', 'es', 'pt', 'pl'];
-const KC_PX_NAMES = { ja: '日本語', en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', pt: 'Português', pl: 'Polski' };
+const KC_PX_LANGS = ['de', 'fr', 'es', 'pt', 'pl', 'ar'];
+const KC_PX_NAMES = { ja: '日本語', en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', pt: 'Português', pl: 'Polski', ar: 'العربية' };
 let XL = null, PX = null;
 (function () {
   let s = null, k = null; try { s = localStorage.getItem('selectedLang'); k = localStorage.getItem('kcUiLang'); } catch (e) {}
@@ -776,6 +777,7 @@ let XL = null, PX = null;
   const c = s || k || nav;
   if (KC_PX_LANGS.indexOf(c) !== -1) { XL = c; LANG = 'en'; }
 })();
+function kcRtl() { document.documentElement.classList.toggle('kc-rtl', XL === 'ar'); }
 function TX(en) { return (XL && PX && PX.ui && PX.ui[en]) || en; }
 function kcL() { return (XL && PX && I18N[XL]) ? I18N[XL] : I18N[LANG]; }
 function kcDesc(op) { return (XL && PX && PX.desc && PX.desc[op.id]) || (typeof op.desc === 'object' ? (op.desc[LANG] || op.desc.ja) : op.desc); }
@@ -1690,7 +1692,7 @@ function kcLangBtnText() { return '🌐 ' + (XL || LANG).toUpperCase(); }
 function kcSetLang(code) {
   try { localStorage.setItem('selectedLang', code); localStorage.setItem('kcUiLang', code); } catch (e) {}
   if (KC_PX_LANGS.indexOf(code) !== -1) { XL = code; LANG = 'en'; } else { XL = null; LANG = code === 'ja' ? 'ja' : 'en'; }
-  document.documentElement.lang = XL || LANG;
+  document.documentElement.lang = XL || LANG; kcRtl();
   const langBtn = document.getElementById('btnLang');
   if (langBtn) langBtn.textContent = kcLangBtnText();
   kcLoadPX(() => { applyLang(); if (langBtn) langBtn.textContent = kcLangBtnText(); });
@@ -3305,7 +3307,7 @@ if (new URLSearchParams(location.search).get('guided') === '1') {
 var _langBtn = document.getElementById('btnLang');
 if (_langBtn) _langBtn.textContent = kcLangBtnText();
 applyLang();
-if (XL) { document.documentElement.lang = XL; kcLoadPX(() => applyLang()); }
+if (XL) { document.documentElement.lang = XL; kcRtl(); kcLoadPX(() => applyLang()); }
 </script>
  </body>
 </html>
