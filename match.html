@@ -12854,5 +12854,45 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
   }
 </script>
 <script src="furigana.js" defer></script>
+<style>
+/* 駒を置いた・取ったとき、駒が少し光って揺れる */
+@keyframes kcPiecePop {
+  0%   { transform: scale(1); filter: none; }
+  30%  { transform: scale(1.13) rotate(-4deg); filter: brightness(1.18) drop-shadow(0 0 6px rgba(255,226,120,0.95)); }
+  60%  { transform: scale(0.97) rotate(3deg); filter: brightness(1.08) drop-shadow(0 0 3px rgba(255,226,120,0.6)); }
+  100% { transform: scale(1) rotate(0); filter: none; }
+}
+.sq img.kc-pop { animation: kcPiecePop 0.36s ease-out both; transform-origin: 50% 70%; }
+@media (prefers-reduced-motion: reduce) { .sq img.kc-pop { animation: none; } }
+</style>
+<script>
+// どの盤でも、最後の手で駒が着いたマスの駒を1回だけ光らせて揺らす（同じ局面の描き直しではくり返さない）
+(function () {
+  const seen = new WeakMap(), DUR = 360;
+  function scan() {
+    document.querySelectorAll('.chessboard').forEach(function (b) {
+      const cells = b.querySelectorAll('.sq.last-move');
+      let key = '', target = null;
+      cells.forEach(function (c) {
+        const img = c.querySelector('img');
+        key += (c.dataset.sq || '') + ':' + (img ? img.getAttribute('src') : '-') + '|';
+        if (img) target = img;
+      });
+      const prev = seen.get(b);
+      if (!prev) { seen.set(b, { key: key, at: 0 }); return; }
+      if (!key || !target) { prev.key = key; return; }
+      const now = Date.now();
+      if (key !== prev.key) { prev.key = key; prev.at = now; target.classList.add('kc-pop'); return; }
+      const el = now - prev.at;
+      if (el < DUR && !target.classList.contains('kc-pop')) { target.style.animationDelay = (-el) + 'ms'; target.classList.add('kc-pop'); }
+    });
+  }
+  let queued = false;
+  new MutationObserver(function () {
+    if (queued) return; queued = true;
+    requestAnimationFrame(function () { queued = false; try { scan(); } catch (e) {} });
+  }).observe(document.body, { childList: true, subtree: true });
+})();
+</script>
 </body>
 </html>
