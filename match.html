@@ -3291,6 +3291,26 @@ applyBoardTheme();
   }
 
   // AI（黒）が指す
+  // AI側がメイトできる駒を持ち、相手(プレイヤー)がキングだけのときは、Stockfish の全力で指す
+  function kcAiBareKingWin() {
+    if (!aiChess || aiKoth || aiThree) return false;
+    let mine = 0, power = false, minors = 0;
+    aiChess.board().forEach(row => row.forEach(p => {
+      if (!p) return;
+      if (p.color === aiMe) { if (p.type !== 'k') mine++; }
+      else if (p.type === 'q' || p.type === 'r' || p.type === 'p') power = true;
+      else if (p.type === 'b' || p.type === 'n') minors++;
+    }));
+    return mine === 0 && (power || minors >= 2);
+  }
+  async function kcAiMateBareKing() {
+    if (!kcAiBareKingWin()) return null;
+    try {
+      if (!sfReady) await sfWaitReady(8000);
+      if (!aiChess) return null;
+      return await stockfishPickMove(aiChess.fen(), 500, 20);
+    } catch (e) { return null; }
+  }
   function kcAiReply() {
     const gen = aiGen;
     setTimeout(async () => {
@@ -3300,7 +3320,10 @@ applyBoardTheme();
       // レベル3〜8：Stockfish の読み込みが終わるまで待ってから考える（遅い端末で、最初の手が簡易AIにならないように）
       if (aiDifficulty === 'sf' && !sfReady) await sfWaitReady(8000);
       if (gen !== aiGen || !aiChess) return;
-      let aiMove = aiDifficulty === 'sf'
+      // 相手がキングだけになったら、どのレベルでも本気でチェックメイトしにいく（いつまでも終わらないのを防ぐ）
+      let aiMove = await kcAiMateBareKing();
+      if (gen !== aiGen || !aiChess) return;
+      if (!aiMove) aiMove = aiDifficulty === 'sf'
         ? await stockfishPickMove(aiChess.fen(), aiLevel.ms || 400, aiLevel.skill)
         : aiPickMove(aiChess, aiDifficulty === 'medium' ? 'hard' : aiDifficulty, aiAi);
       if (!aiMove && aiDifficulty === 'sf' && aiChess && !aiChess.game_over()) {
