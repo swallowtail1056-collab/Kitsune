@@ -371,7 +371,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   body.kc-ingame > a, body.kc-ingame > #status, body.kc-ingame #profileArea, body.kc-ingame #logoutBtn, body.kc-ingame #loginBtn, body.kc-ingame #guestLoginRow { display:none !important; }
   /* 対局中のボタン：大事な3つだけを1列に。ほかは「オプション」の中 */
   #kcGameBarWrap { position:relative; margin-top:8px; }
-  #kcGameBar { display:grid; grid-template-columns:repeat(4,1fr); background:#3b2716; border-radius:12px; padding:4px 2px; }
+  #kcGameBar { display:grid; grid-template-columns:repeat(5,1fr); background:#3b2716; border-radius:12px; padding:4px 2px; }
   #kcGameBar .kc-gb-btn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; margin:0 !important; padding:8px 0 6px; background:transparent; border:none; color:#f3e3c3; font-size:0.78rem; font-weight:700; line-height:1.2; box-shadow:none; min-width:0; }
   #kcGameBar .kc-gb-btn:active { background:rgba(255,255,255,0.12); border-radius:10px; }
   #kcGameBar .kc-gb-lbl { white-space:nowrap; }
@@ -736,8 +736,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div style="display:flex;align-items:center;gap:8px;">
       <img id="oppAvatarImg" style="display:none;width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0;background:rgba(90,58,24,0.1);" alt="">
       <p id="gameStatus" style="margin:0;flex:1;"></p>
-      <button id="matchChatToggle" data-ja="💬 チャット" data-en="💬 Chat" style="flex-shrink:0;padding:6px 12px;">💬 チャット</button>
+      <button id="matchChatToggle" data-ja="💬 ひとこと" data-en="💬 Quick chat" style="flex-shrink:0;padding:6px 12px;">💬 ひとこと</button>
     </div>
+    <div id="kcQuickBar" style="display:none;margin:6px 0;padding:8px;border:1px solid rgba(124,74,30,0.35);border-radius:10px;background:var(--input-bg);"></div>
     <p id="oppPresence" style="font-size:0.8rem;color:var(--text-muted);"></p>
     <p id="gameClock" style="font-weight:700;color:var(--brown-dark);"></p>
     <div id="kcThreeBar" style="display:none;"></div>
@@ -745,6 +746,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div style="position:relative;height:0;z-index:20;">
       <div style="position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;gap:4px;pointer-events:none;">
         <p id="clockWarn" style="display:none;font-weight:700;font-size:0.9rem;margin:0;padding:6px 10px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.18);"></p>
+        <p id="kcQuickBubble" style="display:none;font-weight:700;font-size:0.95rem;margin:0;padding:6px 12px;border-radius:14px;background:#fff8e1;color:#5a3a18;border:1px solid #e0b94f;box-shadow:0 2px 8px rgba(0,0,0,0.18);align-self:flex-start;"></p>
         <p id="discWarn" style="display:none;font-weight:700;font-size:0.9rem;margin:0;padding:6px 10px;border-radius:8px;background:#e8f0fe;color:#1a4fa0;box-shadow:0 2px 8px rgba(0,0,0,0.18);"></p>
       </div>
     </div>
@@ -1377,8 +1379,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
     }
   };
   if (!CHAT_ENABLED) {
-  const matchChatBtn = document.getElementById('matchChatToggle');
-  if (matchChatBtn) matchChatBtn.style.display = 'none';
+  // 自由に書けるチャットは止めたまま。対局中の「ひとこと」(決まった文だけ)はボタンで使える
   const settingsMsgBtn = document.getElementById('settingsMessagesBtn');
   if (settingsMsgBtn) settingsMsgBtn.parentElement.style.display = 'none';
 }
@@ -3313,6 +3314,90 @@ applyBoardTheme();
       if (!aiChess) return null;
       return await stockfishPickMove(aiChess.fen(), 500, 20);
     } catch (e) { return null; }
+  }
+  // ===== 💬 ひとこと（対局中に、決まった文だけを送れる。子どもでも安心して使えるように自由入力はなし） =====
+  const KC_QUICK_KEYS = ['hi', 'gl', 'nice', 'oops', 'think', 'thx', 'gg', 'again'];
+  const KC_QUICK = {
+    ja: ['こんにちは！👋', 'よろしくね！🍀', 'ナイス！👏', 'しまった！😅', '考え中…🤔', 'ありがとう！😊', 'いい対局でした！🤝', 'またやろうね！♟️', '相手のひとことを表示しない', 'あなた'],
+    en: ['Hello! 👋', 'Good luck! 🍀', 'Nice move! 👏', 'Oops! 😅', 'Let me think… 🤔', 'Thank you! 😊', 'Good game! 🤝', "Let's play again! ♟️", "Hide my opponent's messages", 'You'],
+    de: ['Hallo! 👋', 'Viel Glück! 🍀', 'Schöner Zug! 👏', 'Hoppla! 😅', 'Moment, ich denke nach… 🤔', 'Danke! 😊', 'Gutes Spiel! 🤝', 'Lass uns nochmal spielen! ♟️', 'Nachrichten des Gegners ausblenden', 'Du'],
+    fr: ['Bonjour ! 👋', 'Bonne chance ! 🍀', 'Joli coup ! 👏', 'Oups ! 😅', 'Je réfléchis… 🤔', 'Merci ! 😊', 'Bonne partie ! 🤝', 'On rejoue ? ♟️', "Masquer les messages de l'adversaire", 'Vous'],
+    es: ['¡Hola! 👋', '¡Buena suerte! 🍀', '¡Buena jugada! 👏', '¡Uy! 😅', 'Déjame pensar… 🤔', '¡Gracias! 😊', '¡Buena partida! 🤝', '¡Juguemos otra vez! ♟️', 'Ocultar los mensajes del rival', 'Tú'],
+    pt: ['Olá! 👋', 'Boa sorte! 🍀', 'Belo lance! 👏', 'Ops! 😅', 'Deixa eu pensar… 🤔', 'Obrigado! 😊', 'Boa partida! 🤝', 'Vamos jogar de novo! ♟️', 'Ocultar as mensagens do adversário', 'Você'],
+    pl: ['Cześć! 👋', 'Powodzenia! 🍀', 'Ładny ruch! 👏', 'Ups! 😅', 'Zastanawiam się… 🤔', 'Dziękuję! 😊', 'Dobra partia! 🤝', 'Zagrajmy jeszcze raz! ♟️', 'Ukryj wiadomości przeciwnika', 'Ty'],
+    it: ['Ciao! 👋', 'Buona fortuna! 🍀', 'Bella mossa! 👏', 'Ops! 😅', 'Fammi pensare… 🤔', 'Grazie! 😊', 'Bella partita! 🤝', 'Giochiamo ancora! ♟️', "Nascondi i messaggi dell'avversario", 'Tu'],
+    ru: ['Привет! 👋', 'Удачи! 🍀', 'Отличный ход! 👏', 'Ой! 😅', 'Дай подумать… 🤔', 'Спасибо! 😊', 'Хорошая партия! 🤝', 'Сыграем ещё! ♟️', 'Скрыть сообщения соперника', 'Вы'],
+    tr: ['Merhaba! 👋', 'Bol şans! 🍀', 'Güzel hamle! 👏', 'Hay aksi! 😅', 'Bir düşüneyim… 🤔', 'Teşekkürler! 😊', 'İyi oyundu! 🤝', 'Tekrar oynayalım! ♟️', 'Rakibin mesajlarını gizle', 'Sen'],
+    id: ['Halo! 👋', 'Semoga beruntung! 🍀', 'Langkah bagus! 👏', 'Ups! 😅', 'Biar kupikir dulu… 🤔', 'Terima kasih! 😊', 'Permainan yang bagus! 🤝', 'Main lagi yuk! ♟️', 'Sembunyikan pesan lawan', 'Kamu'],
+    ar: ['مرحبًا! 👋', 'حظًا موفقًا! 🍀', 'نقلة رائعة! 👏', 'أوه! 😅', 'دعني أفكر… 🤔', 'شكرًا! 😊', 'مباراة جيدة! 🤝', 'لنلعب مرة أخرى! ♟️', 'إخفاء رسائل الخصم', 'أنت']
+  };
+  function kcQuickT(i) { const t = KC_QUICK[KC_LANG] || KC_QUICK[LANG] || KC_QUICK.en; return t[i]; }
+  function kcQuickText(k) { const i = KC_QUICK_KEYS.indexOf(k); return i < 0 ? null : kcQuickT(i); }
+  let kcQuickSeen = null, kcQuickLastSend = 0, kcQuickSent = 0, kcQuickTimer = null;
+  function kcQuickMuted() { try { return localStorage.getItem('kcQuickMute') === '1'; } catch (e) { return false; } }
+  function kcQuickReset() {
+    kcQuickSeen = null; kcQuickSent = 0;
+    const bar = document.getElementById('kcQuickBar'); if (bar) bar.style.display = 'none';
+    const bb = document.getElementById('kcQuickBubble'); if (bb) bb.style.display = 'none';
+    if (kcQuickTimer) { clearTimeout(kcQuickTimer); kcQuickTimer = null; }
+  }
+  function kcQuickShow(text) {
+    const bb = document.getElementById('kcQuickBubble'); if (!bb) return;
+    bb.textContent = text; bb.style.display = 'block';
+    if (kcQuickTimer) clearTimeout(kcQuickTimer);
+    kcQuickTimer = setTimeout(() => { bb.style.display = 'none'; kcQuickTimer = null; }, 4000);
+  }
+  function kcQuickToggle() {
+    const bar = document.getElementById('kcQuickBar'); if (!bar) return;
+    if (bar.style.display !== 'none') { bar.style.display = 'none'; return; }
+    bar.innerHTML = '';
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+    KC_QUICK_KEYS.forEach((k, i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = kcQuickT(i);
+      b.style.cssText = 'margin:0;padding:5px 10px;font-size:0.85rem;border-radius:16px;';
+      b.onclick = () => kcQuickSend(k);
+      row.appendChild(b);
+    });
+    bar.appendChild(row);
+    const lab = document.createElement('label');
+    lab.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:8px;font-size:0.8rem;color:var(--text-muted);';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = kcQuickMuted();
+    cb.onchange = () => { try { localStorage.setItem('kcQuickMute', cb.checked ? '1' : '0'); } catch (e) {} };
+    lab.appendChild(cb); lab.appendChild(document.createTextNode(kcQuickT(8)));
+    bar.appendChild(lab);
+    bar.style.display = 'block';
+  }
+  async function kcQuickSend(k) {
+    const user = auth.currentUser;
+    if (!user || !myMatchId) return;
+    const now = Date.now();
+    if (now - kcQuickLastSend < 3000 || kcQuickSent >= 40) return; // 送りすぎ防止
+    kcQuickLastSend = now; kcQuickSent++;
+    const bar = document.getElementById('kcQuickBar'); if (bar) bar.style.display = 'none';
+    let myName = user.displayName || '';
+    try { const snap = await get(ref(db, 'users/' + user.uid)); if (snap.exists() && snap.val().username) myName = snap.val().username; } catch (e) {}
+    const en = KC_QUICK.en[KC_QUICK_KEYS.indexOf(k)];
+    try {
+      await set(push(ref(db, 'matches/' + myMatchId + '/messages')), { from: user.uid, fromName: myName, text: en, lang: 'en', k, sentAt: Date.now() });
+    } catch (e) {
+      kcQuickShow(LANG === 'ja' ? '送れませんでした' : 'Could not send');
+    }
+  }
+  function kcQuickOnMatch(m, user, matchId) {
+    const msgs = m.messages || {};
+    const keys = Object.keys(msgs).sort();
+    if (kcQuickSeen === null) { kcQuickSeen = keys.length ? keys[keys.length - 1] : ''; return; } // 開いたときの古いひとことは出さない
+    const fresh = keys.filter(x => x > kcQuickSeen);
+    if (!fresh.length) return;
+    kcQuickSeen = fresh[fresh.length - 1];
+    const msg = msgs[kcQuickSeen];
+    if (!msg || !msg.k) return; // 決まった文だけを出す（自由入力の文は出さない）
+    const t = kcQuickText(msg.k); if (!t) return;
+    const mine = msg.from === user.uid;
+    if (!mine && kcQuickMuted()) return;
+    kcQuickShow((mine ? kcQuickT(9) : (msg.fromName || '?')) + ': ' + t);
   }
   function kcAiReply() {
     const gen = aiGen;
@@ -5736,6 +5821,7 @@ await set(ref(db, 'matches/' + matchId), {
 
   function closeOpenedMatch() {
     kcCancelAutoNext();
+    try { kcQuickReset(); } catch (e) {}
     kcPremoves = [];
     // 終わった対局を開いて見てから戻ったら、確認したことにして一覧から消す（再戦の申し込みが来ているときは残す）
     try {
@@ -5779,9 +5865,11 @@ await set(ref(db, 'matches/' + matchId), {
     try { kcPushView('match', () => closeOpenedMatch()); } catch (e) {}
     startClockTicker(user);
     let oppPresenceAttached = false;
+    kcQuickReset();
     openedMatchUnsub = onValue(ref(db, 'matches/' + matchId), async (matchSnap) => {
       const m = matchSnap.val();
       if (!m) return;
+      try { kcQuickOnMatch(m, user, matchId); } catch (e) {}
       myColor = (m.white === user.uid) ? 'w' : 'b';
       // 局面の情報がこわれていたら、指した手から作り直す（それでも読めないときは、終局あつかいにしない）
       gameChess = kcLoadGame(m);
@@ -6760,7 +6848,7 @@ const PIECE_IMG = {
   }
   document.querySelectorAll('.kc-panel-back').forEach(btn => { btn.onclick = () => kcBackToBoard(); });
   // ===== 対局中のボタン：投了・ドロー・待ったは外に、ほかは「☰ オプション」の中にまとめる =====
-  // 対局画面の盤の下：オプション・分析・戻る・進む の4つを1列に並べる（チャットは使えないので置かない）
+  // 対局画面の盤の下：オプション・分析・ひとこと・戻る・進む を1列に並べる
   (function kcSetupGameControls() {
     const $ = (id) => document.getElementById(id);
     const ids = ['resignBtn', 'offerDrawBtn', 'takebackBtn', 'historyToggleBtn', 'soundToggleBtnGame', 'leaveMatchBtn', 'analysisToggleBtn', 'matchChatToggle'];
@@ -6784,10 +6872,12 @@ const PIECE_IMG = {
     const optBtn = mk('opt', 'オプション', 'Options', (e) => { e.stopPropagation(); menu.style.display = menu.style.display === 'block' ? 'none' : 'block'; });
     optBtn.id = 'kcGameOptBtn';
     mk('ana', '分析', 'Analysis', () => { if (el.analysisToggleBtn) el.analysisToggleBtn.click(); });
+    mk('chat', 'ひとこと', 'Chat', () => kcQuickToggle());
     mk('back', '戻る', 'Back', () => { const b = $('boardNavPrevBtn'); if (b) b.click(); });
     mk('fwd', '進む', 'Forward', () => { const b = $('boardNavNextBtn'); if (b) b.click(); });
     const wrap = document.createElement('div'); wrap.id = 'kcGameBarWrap';
     wrap.appendChild(menu); wrap.appendChild(bar);
+    { const qb = $('kcQuickBar'); if (qb) wrap.appendChild(qb); } // ひとことの文は盤の下に出す（盤がずれないように）
     const anchor = $('moveConfirmBar') || $('miniBoard');
     anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
     // メニューの中身：投了・ドロー・待った・履歴・音・退出（表示する・しないは、今までどおり対局の状態で決まる）
@@ -10538,7 +10628,7 @@ function startClockTicker(user) {
 
   let matchChatAttached = null;
   // チャットモーダル開閉
-  document.getElementById('matchChatToggle').onclick = () => openChatModal();
+  document.getElementById('matchChatToggle').onclick = () => { if (CHAT_ENABLED) openChatModal(); else kcQuickToggle(); };
   // モジュールスクリプト内の関数はHTMLのinline onclickから直接呼べないため、
   // すべてaddEventListenerで確実にバインドする
   document.getElementById('chatModalOverlay').addEventListener('click', (ev) => {
