@@ -4,8 +4,8 @@
   var PAGE = (location.pathname.split('/').pop() || '').replace(/\.html$/, '');
   // 翻訳があるページと言語
   var AVAIL = {
-    sicilian: ['de', 'fr', 'es', 'pt', 'pl'],
-    queens_gambit: ['de', 'fr', 'es', 'pt', 'pl'],
+    sicilian: ['de', 'fr', 'es', 'pt', 'pl', 'it', 'ru', 'tr', 'id', 'ar'],
+    queens_gambit: ['de', 'fr', 'es', 'pt', 'pl', 'it', 'ru', 'tr', 'id', 'ar'],
     ruy_lopez: ['de', 'fr', 'es', 'pt', 'pl']
   };
   var NAMES = { ja: '日本語', en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', pt: 'Português', pl: 'Polski', it: 'Italiano', ru: 'Русский', tr: 'Türkçe', id: 'Bahasa Indonesia', ar: 'العربية' };
