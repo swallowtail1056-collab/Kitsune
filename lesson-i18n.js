@@ -14,10 +14,22 @@
     fr: { back: '← Retour à la liste', home: '🏠 Accueil', prev: '← Préc.', next: 'Suiv. →', more: '💡 En savoir plus', share: '🦊 Partager sur 𝕏', shareMsg: '🦊 Je viens d\u2019apprendre {n} sur KitsuneChess ! Chaque coup y est expliqué, pas à pas.', cta: '⚔️ Essaie-la dans une vraie partie' },
     es: { back: '← Volver a la lista', home: '🏠 Inicio', prev: '← Anterior', next: 'Siguiente →', more: '💡 ¿Quieres saber más?', share: '🦊 Compartir en 𝕏', shareMsg: '🦊 ¡Acabo de aprender {n} en KitsuneChess! Explica por qué se juega cada jugada, paso a paso.', cta: '⚔️ Pruébala en una partida real' },
     pt: { back: '← Voltar à lista', home: '🏠 Início', prev: '← Anterior', next: 'Próximo →', more: '💡 Quer saber mais?', share: '🦊 Compartilhar no 𝕏', shareMsg: '🦊 Acabei de aprender {n} no KitsuneChess! Ele explica por que cada lance é jogado, passo a passo.', cta: '⚔️ Experimente numa partida de verdade' },
-    pl: { back: '← Powrót do listy', home: '🏠 Strona główna', prev: '← Wstecz', next: 'Dalej →', more: '💡 Chcesz wiedzieć więcej?', share: '🦊 Udostępnij na 𝕏', shareMsg: '🦊 Właśnie poznałem(-am) {n} na KitsuneChess! Każdy ruch jest tam wyjaśniony krok po kroku.', cta: '⚔️ Wypróbuj w prawdziwej partii' }
+    pl: { back: '← Powrót do listy', home: '🏠 Strona główna', prev: '← Wstecz', next: 'Dalej →', more: '💡 Chcesz wiedzieć więcej?', share: '🦊 Udostępnij na 𝕏', shareMsg: '🦊 Właśnie poznałem(-am) {n} na KitsuneChess! Każdy ruch jest tam wyjaśniony krok po kroku.', cta: '⚔️ Wypróbuj w prawdziwej partii' },
+    it: { back: '← Torna all\u2019elenco', home: '🏠 Home', prev: '← Indietro', next: 'Avanti →', more: '💡 Vuoi saperne di più?', share: '🦊 Condividi su 𝕏', shareMsg: '🦊 Ho appena studiato {n} su KitsuneChess! Spiega mossa per mossa perché si gioca ogni mossa.', cta: '⚔️ Provala in una partita vera' },
+    ru: { back: '← К списку', home: '🏠 Главная', prev: '← Назад', next: 'Далее →', more: '💡 Узнать больше', share: '🦊 Поделиться в 𝕏', shareMsg: '🦊 Я только что изучил(а) {n} на KitsuneChess! Там шаг за шагом объясняется, зачем делается каждый ход.', cta: '⚔️ Попробуй в настоящей партии' },
+    tr: { back: '← Listeye dön', home: '🏠 Ana sayfa', prev: '← Geri', next: 'İleri →', more: '💡 Daha fazlasını öğren', share: '🦊 𝕏\u2019te paylaş', shareMsg: '🦊 KitsuneChess\u2019te {n} öğrendim! Her hamlenin neden oynandığını adım adım anlatıyor.', cta: '⚔️ Gerçek bir oyunda dene' },
+    id: { back: '← Kembali ke daftar', home: '🏠 Beranda', prev: '← Sebelumnya', next: 'Berikutnya →', more: '💡 Ingin tahu lebih banyak?', share: '🦊 Bagikan di 𝕏', shareMsg: '🦊 Aku baru saja belajar {n} di KitsuneChess! Setiap langkah dijelaskan satu per satu.', cta: '⚔️ Coba di permainan sungguhan' },
+    ar: { back: '→ العودة إلى القائمة', home: '🏠 الرئيسية', prev: '→ السابق', next: 'التالي ←', more: '💡 هل تريد معرفة المزيد؟', share: '🦊 شارك على 𝕏', shareMsg: '🦊 تعلّمت للتو {n} على KitsuneChess! يشرح الموقع سبب كل نقلة خطوة بخطوة.', cta: '⚔️ جرّبها في مباراة حقيقية' }
   };
   var langs = ['ja', 'en'].concat(AVAIL[PAGE] || []);
   if (langs.length <= 2) return; // まだ翻訳がないページは、今までどおり日本語⇔英語の切り替えだけ
+  // アラビア語は文章だけ右から左に（盤は左右反転させない）
+  try {
+    var rs = document.createElement('style');
+    rs.textContent = 'html.kc-rtl .opening-title, html.kc-rtl .opening-intro p, html.kc-rtl #commentaryText, html.kc-rtl #moveLabel { direction: rtl; unicode-bidi: plaintext; text-align: right; }';
+    document.head.appendChild(rs);
+  } catch (e) {}
+  function rtl(l) { try { document.documentElement.classList.toggle('kc-rtl', l === 'ar'); } catch (e) {} }
   var data = null, extra = null;
   var origUpdate = window.updateLanguageDisplay, origRender = window.renderStep;
   if (typeof origUpdate !== 'function' || typeof origRender !== 'function') return;
@@ -61,7 +73,7 @@
     if (lang === 'ja' || lang === 'en') {
       extra = null;
       document.querySelectorAll('.lang-element-x').forEach(function (el) { el.style.display = 'none'; });
-      document.documentElement.lang = lang;
+      document.documentElement.lang = lang; rtl(lang);
       origUpdate(lang); setBtn(); return;
     }
     load(function (err) {
@@ -69,7 +81,7 @@
       ensureEls(lang);
       origUpdate('en'); // 盤・ボタンなどは英語の状態にしてから、その言語に置きかえる
       extra = lang; currentLang = lang;
-      document.documentElement.lang = lang;
+      document.documentElement.lang = lang; rtl(lang);
       document.querySelectorAll('.lang-element-ja, .lang-element-en, .lang-element-x').forEach(function (el) { el.style.display = 'none'; });
       document.querySelectorAll('.lang-element-' + lang).forEach(function (el) { el.style.display = 'block'; });
       document.querySelectorAll('nav .back-link.lang-element-' + lang).forEach(function (el) { el.style.display = 'inline'; });
