@@ -1,5 +1,19 @@
 /* 罠の解説ページなど：解説の文章を、ジーンの画像の下まで回りこませる（オープニング解説ページは lesson-i18n.js が同じことをする） */
 (function () {
+  // アプリの中では、ホーム画面の下のバナー広告がこのページまで残って「次へ」に重なるので消す（盤を使うページでは広告を出さない）。ホームに戻ると match.html がまた出す
+  (function () {
+    function off() {
+      try {
+        var A = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob;
+        if (!A) return;
+        var p = A.removeBanner ? A.removeBanner() : A.hideBanner();
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) {}
+    }
+    off();
+    document.addEventListener('DOMContentLoaded', off);
+    window.addEventListener('pageshow', off);
+  })();
   // 解説の文章を、ジーンの画像の下まで回りこませて広く使う（スクロールは文章の箱ごと）
   try {
     var cs = document.createElement('style');
