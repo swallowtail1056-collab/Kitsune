@@ -27,7 +27,8 @@
   var AVAIL = {
     sicilian: ['de', 'fr', 'es', 'pt', 'pl', 'it', 'ru', 'tr', 'id', 'ar'],
     queens_gambit: ['de', 'fr', 'es', 'pt', 'pl', 'it', 'ru', 'tr', 'id', 'ar'],
-    ruy_lopez: ['de', 'fr', 'es', 'pt', 'pl']
+    ruy_lopez: ['de', 'fr', 'es', 'pt', 'pl', 'it', 'ru', 'tr', 'id', 'ar'],
+    french: ['de', 'fr', 'es', 'pt', 'pl', 'it', 'ru', 'tr', 'id', 'ar']
   };
   var NAMES = { ja: '日本語', en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', pt: 'Português', pl: 'Polski', it: 'Italiano', ru: 'Русский', tr: 'Türkçe', id: 'Bahasa Indonesia', ar: 'العربية' };
   var UI = {
