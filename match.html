@@ -169,6 +169,7 @@ input, textarea, select, [contenteditable="true"], [contenteditable=""], .kc-sel
   .emoji-picker-box span{font-size:1.3rem;cursor:pointer;padding:4px;border-radius:6px;text-align:center;display:block;}
   .emoji-picker-box span:hover{background:rgba(124,74,30,0.1);}
 .sq.selected { outline:3px solid #e8c84a; outline-offset:-3px; }
+#miniBoard.kc-cond-edit { box-shadow: 0 0 0 4px #b5651d; }
 .sq.last-move { background-color:rgba(206,210,107,0.55) !important; }
 .kc-end-badge { position:absolute; top:-1.15em; z-index:30; white-space:nowrap; font-size:0.72rem; font-weight:700; line-height:1; padding:4px 7px; border-radius:999px; color:#fff; box-shadow:0 2px 6px rgba(0,0,0,0.35); pointer-events:none; left:50%; transform:translateX(-50%); }
 .kc-end-badge.edge-left { left:0; transform:none; }
@@ -10154,6 +10155,7 @@ const PIECE_IMG = {
     }
   };
 
+  { const kcRMB0 = renderMiniBoard; renderMiniBoard = function () { const r = kcRMB0.apply(this, arguments); try { if (kcCondEdit && kcCondEdit.main) kcCondDrawMain(); } catch (e) {} return r; }; }
   async function onSquareClick(sq, user) {
     if (!gameChess || gameChess.game_over()) return;
     const matchId = myMatchId;
@@ -10314,12 +10316,64 @@ const PIECE_IMG = {
     });
     return root;
   }
-  let kcCondEdit = null; // 盤で手順を作っている途中の状態
+  let kcCondEdit = null;
+  // 予約を作っている間は、対局の盤に「予約の局面」を描く。盤をタップすると予約の手になる（本当の手は送らない）
+  function kcCondRestore() {
+    const bd = document.getElementById('miniBoard');
+    if (bd) bd.classList.remove('kc-cond-edit');
+    try { if (latestMatchData && auth.currentUser && myMatchId) renderMiniBoard(latestMatchData, auth.currentUser, myMatchId); } catch (e) {}
+  }
+  function kcCondDrawMain() {
+    const ed = kcCondEdit;
+    const boardEl = document.getElementById('miniBoard');
+    if (!ed || !ed.main || !boardEl) return;
+    const c = kcVariantChess(latestMatchData, ed.baseFen);
+    let last = null;
+    ed.seq.forEach(sn => { try { last = c.move(sn) || last; } catch (e) {} });
+    const limit = ed.seq.length >= 10 || (c.game_over ? c.game_over() : false);
+    const legal = ed.sel ? new Set(c.moves({ square: ed.sel, verbose: true }).map(x => x.to)) : new Set();
+    const board = c.board();
+    const files = 'abcdefgh';
+    const flip = myColor === 'b' && !(latestMatchData && latestMatchData.variant === 'rk');
+    boardEl.innerHTML = '';
+    boardEl.classList.add('kc-cond-edit');
+    for (let dr = 0; dr < 8; dr++) for (let dc = 0; dc < 8; dc++) {
+      const r = flip ? 7 - dr : dr, cc = flip ? 7 - dc : dc;
+      const sqn = files[cc] + (8 - r);
+      const pc = board[r][cc];
+      const cell = document.createElement('div');
+      cell.className = 'sq ' + ((r + cc) % 2 === 0 ? 'light' : 'dark');
+      cell.dataset.sq = sqn;
+      if (ed.sel === sqn) cell.classList.add('selected');
+      if (legal.has(sqn)) cell.classList.add(pc ? 'hint-capture' : 'hint-move');
+      if (last && (last.from === sqn || last.to === sqn)) cell.classList.add('last-move');
+      if (dc === 0) { const l = document.createElement('span'); l.className = 'sq-label rank-label'; l.textContent = 8 - r; cell.appendChild(l); }
+      if (dr === 7) { const l = document.createElement('span'); l.className = 'sq-label file-label'; l.textContent = files[cc]; cell.appendChild(l); }
+      if (pc) {
+        const img = document.createElement('img');
+        img.src = PIECE_IMG[pc.color + pc.type.toUpperCase()];
+        img.style.cssText = 'width:100%;height:100%;pointer-events:none;';
+        cell.appendChild(img);
+      }
+      cell.onclick = () => {
+        if (limit) return;
+        if (ed.sel && legal.has(sqn)) {
+          let mv = null;
+          try { mv = c.move({ from: ed.sel, to: sqn, promotion: 'q' }); } catch (e) { mv = null; }
+          if (mv) { ed.seq.push(mv.san); ed.sel = null; ed.redraw(); return; }
+        }
+        ed.sel = (pc && pc.color === c.turn() && ed.sel !== sqn) ? sqn : null;
+        kcCondDrawMain();
+      };
+      boardEl.appendChild(cell);
+    }
+  }
+ // 盤で手順を作っている途中の状態
   function kcRenderCond(m, matchId) {
     const box = document.getElementById('kcCondBox');
     if (!box) return;
     const show = !!(m && myColor && m.status === 'active' && m.timeControl === 'correspondence' && m.turn !== myColor && gameChess && !gameChess.game_over() && boardPly === null);
-    if (!show) { box.style.display = 'none'; kcCondSig = ''; kcCondEdit = null; return; }
+    if (!show) { box.style.display = 'none'; kcCondSig = ''; if (kcCondEdit) { kcCondEdit = null; kcCondRestore(); } return; }
     const lines = kcCondMine(m);
     const sig = matchId + '|' + (m.moves || []).length + '|' + JSON.stringify(lines) + '|' + LANG;
     box.style.display = 'block';
@@ -10364,23 +10418,24 @@ const PIECE_IMG = {
           const b = document.createElement('button');
           b.type = 'button'; b.textContent = ja ? '♟️ 盤で手順を予約する' : '♟️ Set up on the board';
           b.style.cssText = 'margin-top:6px;padding:6px 14px;font-size:0.88rem;background:#2e7d32;';
-          b.onclick = () => { kcCondEdit = { seq: [], sel: null }; draw(); };
+          b.onclick = () => { kcCondEdit = { seq: [], sel: null }; draw(); try { document.getElementById('miniBoard').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} };
           box.appendChild(b);
         }
         return;
       }
-      // ===== 盤で手順を作る =====
+      // ===== 対局の盤そのもので手順を作る =====
       const ed = kcCondEdit;
+      ed.baseFen = baseFen; ed.redraw = draw; ed.main = true;
       const c = kcVariantChess(latestMatchData, baseFen);
       ed.seq.forEach(sn => { try { c.move(sn); } catch (e) {} });
-      const oppTurn = ed.seq.length % 2 === 0;
       const over = c.game_over ? c.game_over() : false;
+      const oppTurn = ed.seq.length % 2 === 0;
       const st = document.createElement('div');
-      st.style.cssText = 'margin:8px 0 4px;font-weight:700;';
+      st.style.cssText = 'margin:8px 0 4px;font-weight:700;color:#b5651d;';
       st.textContent = ed.seq.length >= 10 ? (ja ? 'ここまで予約できます（5手まで）' : 'That is the limit (5 moves)')
         : over ? (ja ? '対局が終わる局面です' : 'The game ends here')
-        : oppTurn ? (ja ? '① 相手が指しそうな手を、盤で指してください' : "① Play the move you expect from your opponent")
-        : (ja ? '② その手への自分の返し手を指してください' : '② Now play your reply');
+        : oppTurn ? (ja ? '① 上の盤で、相手が指しそうな手を指してください' : "① On the board, play the move you expect from your opponent")
+        : (ja ? '② その手への自分の返し手を、上の盤で指してください' : '② Now play your reply on the board');
       box.appendChild(st);
       if (ed.seq.length) {
         const sq = document.createElement('div');
@@ -10388,51 +10443,13 @@ const PIECE_IMG = {
         sq.textContent = pathText(ed.seq);
         box.appendChild(sq);
       }
-      const bd = document.createElement('div');
-      bd.style.cssText = 'display:grid;grid-template-columns:repeat(8,1fr);width:100%;max-width:340px;aspect-ratio:1;margin:4px 0;border:2px solid #5a3a18;';
-      const flip = myColor === 'b';
-      const files = 'abcdefgh';
-      const board = c.board();
-      let legalTo = [];
-      if (ed.sel) legalTo = c.moves({ square: ed.sel, verbose: true }).map(x => x.to);
-      for (let dr = 0; dr < 8; dr++) for (let dc = 0; dc < 8; dc++) {
-        const r = flip ? 7 - dr : dr, cc = flip ? 7 - dc : dc;
-        const sqn = files[cc] + (8 - r);
-        const cell = document.createElement('div');
-        cell.className = 'sq ' + ((r + cc) % 2 === 0 ? 'light' : 'dark') + (ed.sel === sqn ? ' selected' : '');
-        cell.style.cssText = 'aspect-ratio:1;';
-        const pc = board[r][cc];
-        if (pc) {
-          const img = document.createElement('img');
-          img.src = PIECE_IMG[pc.color + pc.type.toUpperCase()];
-          img.style.cssText = 'width:100%;height:100%;pointer-events:none;';
-          cell.appendChild(img);
-        }
-        if (legalTo.indexOf(sqn) !== -1) {
-          const dot = document.createElement('span');
-          dot.style.cssText = 'position:absolute;width:28%;height:28%;border-radius:50%;background:rgba(30,30,30,0.35);pointer-events:none;';
-          cell.appendChild(dot);
-        }
-        cell.onclick = () => {
-          if (ed.seq.length >= 10 || over) return;
-          const want = c.turn();
-          if (ed.sel && legalTo.indexOf(sqn) !== -1) {
-            let mv = null;
-            try { mv = c.move({ from: ed.sel, to: sqn, promotion: 'q' }); } catch (e) { mv = null; }
-            if (mv) { ed.seq.push(mv.san); ed.sel = null; draw(); return; }
-          }
-          ed.sel = (pc && pc.color === want && ed.sel !== sqn) ? sqn : null;
-          draw();
-        };
-        bd.appendChild(cell);
-      }
-      box.appendChild(bd);
+      try { kcCondDrawMain(); } catch (e) { console.warn('cond board', e); }
       const btns = document.createElement('div');
       btns.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;';
       const mk = (label, bg, fn, dis) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.style.cssText = 'padding:5px 12px;font-size:0.85rem;' + (bg ? 'background:' + bg + ';' : ''); b.disabled = !!dis; b.onclick = fn; btns.appendChild(b); };
-      mk(ja ? '✔ この手順を予約' : '✔ Save this line', '#2e7d32', () => { const p = ed.seq.slice(0, ed.seq.length - (ed.seq.length % 2)); if (p.length < 2) return; kcCondEdit = null; save(paths.concat([p])); }, ed.seq.length < 2);
+      mk(ja ? '✔ この手順を予約' : '✔ Save this line', '#2e7d32', () => { const p = ed.seq.slice(0, ed.seq.length - (ed.seq.length % 2)); if (p.length < 2) return; kcCondEdit = null; kcCondRestore(); save(paths.concat([p])); }, ed.seq.length < 2);
       mk(ja ? '↩ 1手戻す' : '↩ Undo', null, () => { ed.seq.pop(); ed.sel = null; draw(); }, !ed.seq.length);
-      mk(ja ? '✖ やめる' : '✖ Cancel', '#8a3b2e', () => { kcCondEdit = null; draw(); });
+      mk(ja ? '✖ やめる' : '✖ Cancel', '#8a3b2e', () => { kcCondEdit = null; kcCondRestore(); draw(); });
       box.appendChild(btns);
       if (ed.seq.length % 2 === 1) {
         const n2 = document.createElement('div');
@@ -12891,7 +12908,7 @@ if (banner) banner.style.visibility = p.superhard ? 'visible' : 'hidden';
     // ===== 駒をドラッグで動かす(指に追従して持ち上がる演出) =====
   const DRAG_BOARD_IDS = ['miniBoard', 'aiBoard', 'beginnerBoard', 'puzzleBoard', 'analysisBoard', 'midBoard'];
   function getSelectedSquareForBoard(boardId) {
-    if (boardId === 'miniBoard') return selectedSquare;
+    if (boardId === 'miniBoard') return (kcCondEdit && kcCondEdit.main) ? kcCondEdit.sel : selectedSquare;
     if (boardId === 'aiBoard') return aiSelectedSquare;
     if (boardId === 'beginnerBoard') return beginnerState.selected;
     if (boardId === 'puzzleBoard') return puzzleState.selected;
