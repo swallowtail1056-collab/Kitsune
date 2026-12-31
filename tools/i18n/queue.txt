@@ -1,7 +1,5 @@
 # 翻訳する順番。上から順に訳し、終わった行は消す。
 # 形式: ページ名 言語(カンマ区切り)。言語を書かない行は 10言語すべて (de,fr,es,pt,pl,it,ru,tr,id,ar)
-caro_kann
-kings_indian
 italian
 english
 scandinavian
