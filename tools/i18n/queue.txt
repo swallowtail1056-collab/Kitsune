@@ -93,3 +93,14 @@ chigorin_defense
 elephant_gambit
 latvian_gambit
 englund_gambit
+jobava_london
+caro_fantasy
+hillbilly_attack
+hippopotamus
+marshall_attack
+french_winawer
+albin_countergambit
+leningrad_dutch
+frankenstein_dracula
+wing_gambit
+bongcloud
